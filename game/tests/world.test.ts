@@ -7,8 +7,9 @@ import { CAMERA, PLAYER, PLAY_AREA, VIEWS } from '../src/content/config.ts';
 import { overlaps, stepMovement } from '../src/domain/movement.ts';
 import { Combat } from '../src/domain/combat.ts';
 import { ENCOUNTER, SOLDIER } from '../src/content/combat.ts';
-import { ROUTES, routeClearance, SECTOR_SURFACES, SECTORS } from '../src/content/terrain-layout.ts';
+import { ROUTES, routeClearance, SECTOR_SURFACES, SECTORS, sectorAt } from '../src/content/terrain-layout.ts';
 import { LANDMARKS } from '../src/content/map.ts';
+import { EXPEDITION } from '../src/content/expedition.ts';
 import { createCombatView } from '../src/rendering/combat.ts';
 import { Run } from '../src/domain/run.ts';
 import { Navigation } from '../src/domain/navigation.ts';
@@ -414,6 +415,59 @@ test('E3.2 relief: the camera stays above the banks, camera-only boxes never blo
       assert.ok(routeClearance(o) > 8, `Afloramiento junto a una ruta: ${o.x}, ${o.z}`);
       for (const l of LANDMARKS) assert.ok(Math.hypot(o.x - l.x, o.z - l.z) > l.radius + 8);
     }
+  } finally {
+    world.dispose();
+  }
+});
+
+test('E3.3 grass reaches every sector but keeps the routes and fighting clearings legible', () => {
+  const material = new THREE.MeshStandardMaterial();
+  const world = createWorld({
+    materials: {
+      castle_wall_slates: material,
+      cobblestone_floor_04: material,
+      brown_mud_02: material,
+      weathered_brown_planks: material,
+    },
+    failures: [],
+    dispose() {},
+  });
+  try {
+    const grass = world.scene.children.find(
+      object => object instanceof THREE.Mesh && object.material.name === 'Exterior grass',
+    );
+    assert.ok(grass instanceof THREE.Mesh);
+    const blades = grass.geometry.getAttribute('position');
+    const sectors = new Set<string>();
+    const clearings = [
+      ...LANDMARKS,
+      { ...EXPEDITION.start, radius: 16 },
+      { ...EXPEDITION.capture, radius: 8 },
+      { ...EXPEDITION.shop, radius: 4 },
+    ];
+    let trimmed = 0,
+      reeds = 0;
+    // The last vertex of each triangle is the tip. Check route clearance and height at its actual position.
+    for (let tip = 2; tip < blades.count; tip += 3) {
+      const point = { x: blades.getX(tip), z: blades.getZ(tip) },
+        height = blades.getY(tip),
+        sector = sectorAt(point).id;
+      sectors.add(sector);
+      if (sector === 'B' && height > 0.53) reeds++;
+      // The E2.3 sample places weeds by hand along the gate apron and cobbles.
+      if (point.z < 34 && Math.abs(point.x - 4) < 39) continue;
+      assert.ok(height <= 0.65);
+      // Sample one blade in seven for the more expensive route and clearing lookups.
+      if (tip % 7 !== 2) continue;
+      assert.ok(routeClearance(point) > 0.05, `Grass inside a route at ${point.x}, ${point.z}`);
+      if (clearings.some(c => Math.hypot(point.x - c.x, point.z - c.z) < c.radius)) {
+        assert.ok(height <= 0.161, `Tall grass in a fighting clearing at ${point.x}, ${point.z}`);
+        trimmed++;
+      }
+    }
+    assert.equal(sectors.size, SECTORS.length);
+    assert.ok(reeds > 100, 'The wet fields have stands of reeds');
+    assert.ok(trimmed > 100, 'Low grass softens the fighting clearings');
   } finally {
     world.dispose();
   }

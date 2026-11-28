@@ -4,7 +4,8 @@ export const ABILITY_SLOTS = 4;
 export const ABILITY_MAX_LEVEL = 10;
 export const BRANCHES = ['power', 'expansion', 'specialization', 'rhythm'] as const;
 export type Branch = (typeof BRANCHES)[number];
-export type PlayableClass = 'warrior' | 'mage' | 'archer';
+export const STARTING_CLASSES = ['warrior', 'mage', 'archer'] as const;
+export type PlayableClass = (typeof STARTING_CLASSES)[number] | 'priest';
 export type AbilityDefinition = Readonly<{
   id: string;
   classId: PlayableClass;
@@ -46,6 +47,7 @@ const names = {
     'Baliza de caza',
     'Estacas de guardia',
   ],
+  priest: ['Proyectil votivo', 'Liturgia', 'Cirios custodios', 'Onda de protección', 'Haz de vigilia'],
 } as const;
 const ids = {
   warrior: [
@@ -81,6 +83,7 @@ const ids = {
     'hunting-beacon',
     'stakes',
   ],
+  priest: ['orb', 'cataclysm', 'guardian-orbs', 'nova', 'runic-beam'],
 } as const;
 export const ABILITY_CATALOG: readonly AbilityDefinition[] = Object.freeze(
   (Object.keys(names) as PlayableClass[]).flatMap(classId =>

@@ -8,6 +8,8 @@ export const MATERIAL_IDS = [
   'weathered_brown_planks',
 ] as const;
 export type MaterialId = (typeof MATERIAL_IDS)[number];
+const CHANNELS = ['Diffuse', 'nor_gl', 'rough'] as const;
+export const MATERIAL_FILE_COUNT = MATERIAL_IDS.length * CHANNELS.length + 1;
 export type Assets = {
   materials: Record<MaterialId, THREE.MeshStandardMaterial>;
   environment?: THREE.DataTexture;
@@ -48,9 +50,7 @@ export async function loadAssets(anisotropy: number, progress: (done: number) =>
     }
   }
   const jobs = MATERIAL_IDS.map(async id => {
-    const [map, normalMap, roughnessMap] = await Promise.all(
-      ['Diffuse', 'nor_gl', 'rough'].map(channel => get(`${id}-${channel}.jpg`)),
-    );
+    const [map, normalMap, roughnessMap] = await Promise.all(CHANNELS.map(channel => get(`${id}-${channel}.jpg`)));
     if (map) map.colorSpace = THREE.SRGBColorSpace;
     materials[id] = new THREE.MeshStandardMaterial({
       map,

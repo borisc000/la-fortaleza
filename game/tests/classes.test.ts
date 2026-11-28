@@ -25,7 +25,7 @@ for (const affinity of ['physical', 'fire', 'water'] as const)
   });
 
 test('only implemented classes are registered and their shared definition is immutable', () => {
-  assert.deepEqual(Object.keys(CLASSES), ['warrior', 'mage', 'archer']);
+  assert.deepEqual(Object.keys(CLASSES), ['warrior', 'mage', 'archer', 'priest']);
   assert.equal(classDefinition('warrior'), WARRIOR_RUNTIME.definition);
   for (const id of ['armored', 'toString', 'missing']) {
     assert.throws(() => classDefinition(id as ClassId));

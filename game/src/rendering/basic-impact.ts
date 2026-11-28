@@ -17,7 +17,7 @@ function sliver(x: number, y: number, dx: number, dy: number, width: number) {
 
 /** A single brief accent on the first direct hit of the newest basic attack. */
 export function createBasicImpact(classId: ClassId) {
-  const mage = classId === 'mage';
+  const mage = classId === 'mage' || classId === 'priest';
   const archer = classId === 'archer';
   const source = mage ? 'spell' : archer ? 'arrow' : 'basic';
   const geometry = mage
@@ -28,7 +28,7 @@ export function createBasicImpact(classId: ClassId) {
           : [sliver(-0.38, -0.4, 0.72, 0.9, 0.085), sliver(0.04, -0.24, 0.28, 0.34, 0.05)],
       );
   const material = new THREE.MeshBasicMaterial({
-    color: mage ? 0xd3b1ff : archer ? 0xd6ffae : 0xffe6bd,
+    color: classId === 'priest' ? 0xffdc83 : mage ? 0xd3b1ff : archer ? 0xd6ffae : 0xffe6bd,
     transparent: true,
     depthWrite: false,
   });
@@ -59,15 +59,15 @@ export function createBasicImpact(classId: ClassId) {
       started = time;
       contact.set(event.x, 1.45, event.z);
     },
-    update(camera: THREE.Camera, time: number) {
+    update(camera: THREE.Camera, time: number, reducedMotion = false) {
       const t = (time - started) / 0.19;
       mesh.visible = t >= 0 && t < 1;
       if (!mesh.visible) return;
       mesh.quaternion.copy(camera.quaternion);
       mesh.position.copy(contact);
       mesh.translateZ(0.48);
-      mesh.scale.setScalar(archer ? 1.3 - 0.55 * t : 0.8 + 0.65 * t);
-      material.opacity = 1 - t * t;
+      mesh.scale.setScalar(reducedMotion ? 0.94 : archer ? 1.3 - 0.55 * t : 0.8 + 0.65 * t);
+      material.opacity = (reducedMotion ? 0.59 : 1) * (1 - t * t);
       shadowMaterial.opacity = material.opacity * 0.85;
     },
     reset() {

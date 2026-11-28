@@ -1,5 +1,7 @@
 import { RELICS, isRelic } from '../content/relics.ts';
 import { isElement } from '../content/elements.ts';
+import { classAffinity } from '../content/class-definition.ts';
+import { ABILITY_SLOTS } from '../content/ability-schema.ts';
 import { isTechnique } from '../content/techniques.ts';
 import { secondaryElement } from '../domain/progression.ts';
 import { createIcon, iconPath, upgradeKind } from '../app/icons.ts';
@@ -11,7 +13,7 @@ import { element } from './dom.ts';
 
 export type LevelUpHooks = {
   /** A choice was applied to the run. */
-  chosen(): void;
+  chosen(awakening: boolean): void;
   /** Redraw the scene and HUD behind the menu. */
   redraw(): void;
 };
@@ -52,10 +54,15 @@ export function createLevelUpScreen(ctx: UiContext, hooks: LevelUpHooks) {
     }
   }
 
-  function show() {
+  function show(renewed = false) {
     const run = ctx.run;
     const cards = element('upgrade-options'),
-      nextButton = element<HTMLButtonElement>('upgrade-continue');
+      nextButton = element<HTMLButtonElement>('upgrade-continue'),
+      panel = cards.closest<HTMLElement>('.upgrade-panel')!,
+      extra = element('upgrade-extra'),
+      renewal = element('upgrade-renewal'),
+      renewButton = element<HTMLButtonElement>('renew-upgrade'),
+      renewStatus = element('renew-upgrade-status');
     cards.replaceChildren();
     nextButton.hidden = true;
     let choice = run.progression.choice(),
@@ -65,6 +72,11 @@ export function createLevelUpScreen(ctx: UiContext, hooks: LevelUpHooks) {
       compensated++;
       choice = run.progression.choice();
     }
+    const awakening = choice?.kind === 'mastery';
+    panel.dataset.choice = choice?.kind ?? '';
+    extra.hidden = awakening;
+    renewal.hidden = choice?.kind !== 'upgrade';
+    renewButton.onclick = null;
     refreshCatalog();
     if (!choice) {
       element('upgrade-title').textContent = 'Preparado para continuar';
@@ -88,10 +100,25 @@ export function createLevelUpScreen(ctx: UiContext, hooks: LevelUpHooks) {
       choice.kind === 'relic'
         ? 'Elige una reliquia compatible o toma las monedas. Máximo cuatro reliquias, sin duplicados ni sustituciones. No consume nivel.'
         : choice.kind === 'mastery'
-          ? 'Afinidad III y núcleo reunidos. Activa tu transformación; no consume una subida de nivel.'
-          : `Combate en pausa. ${choice.kind === 'element' ? 'Esta afinidad define tu kit y tu única maestría. Puedes añadir otra de apoyo desde nivel 5.' : 'La mejora dura hasta el final del encuentro.'}${run.progression.pending > 1 ? ` Tienes ${run.progression.pending} elecciones pendientes.` : ''}`;
+          ? 'Afinidad III y núcleo reunidos. Despierta la maestría de tu afinidad principal para esta expedición.'
+          : `Combate en pausa. ${choice.kind === 'element' ? 'Tu afinidad principal determina la maestría. Llévala a rango III y recoge un núcleo. Desde el nivel 5 puedes elegir un elemento de apoyo.' : `Sube un atributo, aprende o mejora una habilidad. Puedes equipar ${ABILITY_SLOTS} habilidades automáticas y conservas el ataque básico.`}${run.progression.pending > 1 ? ` Tienes ${run.progression.pending} elecciones pendientes.` : ''}`;
     cards.dataset.count = String(choice.options.length);
     const choiceId = choice.id;
+    if (!renewal.hidden) {
+      const remaining = run.progression.renewalsRemaining;
+      const canRenew = run.progression.canRenew(choiceId);
+      renewButton.disabled = !canRenew;
+      renewStatus.textContent = renewed
+        ? 'Opciones renovadas · Sin renovaciones restantes'
+        : remaining === 0
+          ? 'Sin renovaciones restantes'
+          : canRenew
+            ? 'Una renovación por expedición'
+            : 'Ya ves todas las opciones disponibles';
+      renewButton.onclick = () => {
+        if (ctx.state.phase === 'choosing' && ctx.run === run && run.renewChoice(choiceId)) show(true);
+      };
+    }
     for (const id of choice.options) {
       const upgrade = run.progression.option(id);
       const button = document.createElement('button');
@@ -123,7 +150,13 @@ export function createLevelUpScreen(ctx: UiContext, hooks: LevelUpHooks) {
       const description = document.createElement('span');
       description.textContent = upgrade.description;
       const rankText = document.createElement('small');
-      rankText.append(...rankNodes(upgrade.rank));
+      if (awakening) {
+        const action = document.createElement('b');
+        action.textContent = 'Despertar maestría';
+        rankText.append(action, ' · Conservas tu subida de nivel');
+      } else if (choice.kind === 'element' && isElement(id)) {
+        rankText.textContent = `Maestría · ${classAffinity(run.definition, id).mastery}`;
+      } else rankText.append(...rankNodes(upgrade.rank));
       const key = document.createElement('kbd');
       key.textContent = String(cards.childElementCount + 1);
       key.setAttribute('aria-hidden', 'true');
@@ -131,7 +164,7 @@ export function createLevelUpScreen(ctx: UiContext, hooks: LevelUpHooks) {
       button.addEventListener('click', () => {
         if (ctx.state.phase !== 'choosing' || !run.choose(choiceId, id)) return;
         refreshCatalog();
-        hooks.chosen();
+        hooks.chosen(awakening);
         const acquired = document.createElement('div');
         acquired.className = 'upgrade-acquired';
         acquired.dataset.kind = kind;
@@ -139,7 +172,8 @@ export function createLevelUpScreen(ctx: UiContext, hooks: LevelUpHooks) {
         acquired.append(symbol, tag);
         cards.dataset.count = '1';
         cards.replaceChildren(acquired);
-        element('upgrade-title').textContent = `${upgrade.name} · adquirido`;
+        renewal.hidden = true;
+        element('upgrade-title').textContent = `${upgrade.name} · ${awakening ? 'activa' : 'adquirido'}`;
         element('upgrade-description').textContent = upgrade.description;
         nextButton.textContent = run.progression.pending ? 'Siguiente mejora' : 'Continuar';
         nextButton.hidden = false;

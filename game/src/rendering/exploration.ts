@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { WorldObject } from '../domain/exploration.ts';
 import { CAPTURE } from '../content/activities.ts';
 import type { Capture } from '../domain/capture.ts';
+import type { ExpeditionId } from '../content/expedition.ts';
+import { createExteriorActivities, exteriorActivityYaw } from './exterior-activities.ts';
 
-export function createExplorationView(scene: THREE.Scene) {
+export function createExplorationView(scene: THREE.Scene, expedition: ExpeditionId = 'exterior') {
   const root = new THREE.Group();
   scene.add(root);
   const wood = new THREE.MeshStandardMaterial({ color: 0x634732, roughness: 0.88 });
@@ -24,6 +26,10 @@ export function createExplorationView(scene: THREE.Scene) {
   });
   const cloth = new THREE.MeshStandardMaterial({ color: 0xe2d7b2, roughness: 1 });
   const red = new THREE.MeshStandardMaterial({ color: 0xac4940, roughness: 0.8 });
+  const watch = new THREE.MeshStandardMaterial({ color: 0xc59458, roughness: 0.82 });
+  const violet = new THREE.MeshStandardMaterial({ color: 0xc0a0e2, emissive: 0x492c65, roughness: 0.6 });
+  const exterior = expedition === 'exterior';
+  const models = createExteriorActivities({ wood, iron, stone, gold, water, cloth, red, watch });
   const ringGeo = new THREE.RingGeometry(0.78, 0.85, 24);
   ringGeo.rotateX(-Math.PI / 2);
   const coinGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.045, 12);
@@ -34,6 +40,7 @@ export function createExplorationView(scene: THREE.Scene) {
     water?: THREE.Mesh;
     ring?: THREE.Mesh;
     flag?: THREE.Mesh;
+    sigils?: THREE.Mesh;
     progress?: THREE.Mesh;
   };
   const instances = new Map<number, ObjectView>();
@@ -82,7 +89,10 @@ export function createExplorationView(scene: THREE.Scene) {
     group.position.set(object.x, 0, object.z);
     root.add(group);
     const view: ObjectView = { root: group };
-    if (object.kind === 'chest') {
+    if ((exterior || object.kind === 'altar') && object.kind !== 'coins') {
+      if (exterior) group.rotation.y = exteriorActivityYaw(object);
+      Object.assign(view, models.add(group, object.kind, object.captureVariant));
+    } else if (object.kind === 'chest') {
       block(group, wood, [0, 0.23, 0], [1.05, 0.46, 0.7]);
       for (const x of [-0.36, 0.36]) block(group, iron, [x, 0.24, 0], [0.09, 0.48, 0.74]);
       block(group, gold, [0, 0.31, 0.37], [0.16, 0.19, 0.06]);
@@ -115,15 +125,28 @@ export function createExplorationView(scene: THREE.Scene) {
     } else if (object.kind === 'capture') {
       block(group, wood, [0, 1.4, 0], [0.12, 2.8, 0.12]);
       view.flag = block(group, red, [0.55, 2.2, 0], [1.1, 0.7, 0.06]);
-      view.ring = mesh(group, captureRing, red, 0, 0.018, 0);
-      view.progress = mesh(group, captureProgress, gold, 0, 0.022, 0);
     } else {
       block(group, cloth, [0, 0.2, 0], [0.48, 0.3, 0.36]);
       block(group, red, [0, 0.36, 0], [0.1, 0.02, 0.28]);
       block(group, red, [0, 0.36, 0], [0.32, 0.02, 0.1]);
     }
-    if (object.kind === 'chest' || object.kind === 'fountain' || object.kind === 'shop')
-      view.ring = mesh(group, ringGeo, object.kind === 'fountain' ? water : gold, 0, 0.025, 0);
+    if (object.kind === 'capture') {
+      view.ring = mesh(group, captureRing, object.captureVariant === 'watch' ? watch : red, 0, 0.018, 0);
+      view.progress = mesh(group, captureProgress, gold, 0, 0.022, 0);
+    } else if (
+      object.kind === 'chest' ||
+      object.kind === 'fountain' ||
+      object.kind === 'shop' ||
+      object.kind === 'altar'
+    )
+      view.ring = mesh(
+        group,
+        ringGeo,
+        object.kind === 'fountain' ? water : object.kind === 'altar' ? violet : gold,
+        0,
+        0.025,
+        0,
+      );
     return view;
   }
   return {
@@ -141,16 +164,38 @@ export function createExplorationView(scene: THREE.Scene) {
           instances.set(object.id, view);
         }
         if (view.lid) view.lid.rotation.x = object.status === 'used' ? -1.45 : 0;
-        if (view.water) view.water.visible = object.status === 'available';
+        if (view.water) {
+          view.water.visible = object.status === 'available';
+          if (exterior) {
+            const shallow = object.uses === 1;
+            view.water.position.y = shallow ? 0.398 : 0.461;
+            view.water.scale.setScalar(shallow ? 0.967 : 1);
+          }
+        }
         if (view.ring) {
           view.ring.visible = object.status === 'available';
-          view.ring.scale.setScalar(object.id === focusId ? 1.1 + Math.sin(time * 4) * 0.06 : 1);
+          view.ring.scale.setScalar(
+            (object.kind === 'altar' ? 1.2 : 1) * (object.id === focusId ? 1.1 + Math.sin(time * 4) * 0.06 : 1),
+          );
         }
-        if (view.flag) view.flag.material = object.status === 'used' ? water : object.status === 'closed' ? stone : red;
+        if (view.flag)
+          view.flag.material =
+            object.status === 'used'
+              ? water
+              : object.status === 'closed'
+                ? stone
+                : object.captureVariant === 'watch'
+                  ? watch
+                  : red;
+        if (view.sigils) view.sigils.visible = object.status === 'available';
         if (view.progress) {
           view.progress.visible = object.status !== 'closed';
           const fraction =
-            object.status === 'used' ? 1 : capture?.point?.id === object.id ? capture.progress / CAPTURE.duration : 0;
+            object.status === 'used'
+              ? 1
+              : capture?.point?.id === object.id
+                ? capture.progress / capture.profile.duration
+                : 0;
           captureProgress.setDrawRange(0, Math.floor(fraction * 64) * 6);
         }
         if (object.kind === 'coins' || object.kind === 'supply')
@@ -165,7 +210,8 @@ export function createExplorationView(scene: THREE.Scene) {
       this.reset();
       scene.remove(root);
       geometries.forEach(g => g.dispose());
-      [wood, iron, stone, gold, water, cloth, red].forEach(m => m.dispose());
+      models.dispose();
+      [wood, iron, stone, gold, water, cloth, red, watch, violet].forEach(m => m.dispose());
     },
   };
 }

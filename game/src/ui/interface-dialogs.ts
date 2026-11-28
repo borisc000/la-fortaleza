@@ -7,16 +7,23 @@ export function bindInterfaceDialogs(signal: AbortSignal) {
     button.addEventListener('click', () => dialog.showModal(), options);
   }
 
-  // Game overlays are driven by the phase. The auxiliary dialogs use the browser's native focus handling.
+  // Keep Tab within the active menu, including at the edges of a native dialog.
   document.addEventListener(
     'keydown',
     event => {
-      if (event.key !== 'Tab' || document.querySelector('dialog[open]')) return;
-      const overlay = document.querySelector('.veil:not([hidden]) [role="dialog"]');
+      if (event.key !== 'Tab' || event.defaultPrevented) return;
+      const overlay =
+        document.querySelector('dialog[open]') ?? document.querySelector('.veil:not([hidden]) [role="dialog"]');
       if (!overlay) return;
       const controls = [
-        ...overlay.querySelectorAll<HTMLElement>('button:not(:disabled), summary, [tabindex="0"]'),
-      ].filter(control => control.getClientRects().length > 0);
+        ...overlay.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [tabindex]'),
+      ].filter(
+        control =>
+          control.tabIndex >= 0 &&
+          !control.matches(':disabled') &&
+          control.getClientRects().length > 0 &&
+          getComputedStyle(control).visibility === 'visible',
+      );
       if (!controls.length) {
         event.preventDefault();
         return;

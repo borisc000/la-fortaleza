@@ -3,10 +3,9 @@ import {
   COURT_REINFORCEMENTS,
   HALL_CAPTAIN,
   HALL_GUARDS,
-  STONE_HEART_ARCH,
   STONE_HEART_BEACON,
-  STONE_HEART_COURT,
   STONE_HEART_GATE,
+  STONE_HEART_PLAN,
   stoneBounds,
 } from '../content/stone-heart.ts';
 import type { StoneHeartSpawn } from '../content/stone-heart.ts';
@@ -14,6 +13,7 @@ import { EXPLORATION } from '../content/exploration.ts';
 import type { Combat } from './combat.ts';
 import type { Point, Solid } from './movement.ts';
 import { clearPath } from './navigation.ts';
+import { STONE_HEART_SHRINE } from '../content/stone-heart.ts';
 
 type StoneHeartPhase =
   | 'entry'
@@ -31,10 +31,25 @@ export class StoneHeartMission {
   private completeAt = 0;
   private readonly solids: readonly Solid[];
   private readonly closedSolids: readonly Solid[];
+  private claimed = false;
+  private readonly priestUnlocked: boolean;
 
-  constructor(solids: readonly Solid[]) {
+  constructor(solids: readonly Solid[], priestUnlocked = false) {
+    this.priestUnlocked = priestUnlocked;
     this.solids = solids;
     this.closedSolids = [...solids, stoneBounds(STONE_HEART_GATE)];
+  }
+
+  get shrineAvailable() {
+    return this.phase === 'signal' && !this.shrineConsecrated;
+  }
+
+  get shrineConsecrated() {
+    return this.priestUnlocked || this.claimed;
+  }
+
+  get shrineClaimed() {
+    return this.claimed;
   }
 
   get gateOpen() {
@@ -46,7 +61,8 @@ export class StoneHeartMission {
   }
 
   get section() {
-    return this.gateOpen ? 'Salón principal' : 'Patio de armas';
+    const { rooms } = STONE_HEART_PLAN;
+    return this.gateOpen ? rooms.hall.name : rooms.courtyard.name;
   }
 
   get wave() {
@@ -71,19 +87,22 @@ export class StoneHeartMission {
       case 'captain':
         return 'Derrota al Capitán de la guarnición';
       case 'signal':
-        return 'Enciende la almenara de la fortaleza';
+        return this.shrineAvailable
+          ? 'Enciende la almenara · santuario al oeste'
+          : 'Enciende la almenara de la fortaleza';
       case 'complete':
         return 'Fortaleza recuperada';
     }
   }
 
   destination(combat: Combat, hero: Point): Point & { name: string } {
+    const { route, rooms } = STONE_HEART_PLAN;
     const target =
       this.phase === 'passage'
-        ? { ...STONE_HEART_ARCH, name: 'Paso al salón' }
+        ? { ...route.hallApproach }
         : this.phase === 'signal' || this.phase === 'complete'
-          ? { ...STONE_HEART_BEACON, name: 'Almenara' }
-          : { ...STONE_HEART_COURT, name: 'Patio de armas' };
+          ? { ...route.beacon, name: 'Almenara' }
+          : { ...route.courtyard, name: rooms.courtyard.name };
     if (!['courtyard', 'reinforcements', 'hall', 'captain'].includes(this.phase)) return target;
     let nearest: Point | undefined;
     let best = Infinity;
@@ -109,10 +128,11 @@ export class StoneHeartMission {
   }
 
   advance(combat: Combat, hero: Point) {
-    if (this.phase === 'entry' && hero.z < 22) {
+    const { courtyardZ, hall } = STONE_HEART_PLAN.entrances;
+    if (this.phase === 'entry' && hero.z < courtyardZ) {
       this.phase = 'courtyard';
       this.spawn(combat, COURT_GUARDS, hero, { x: 0, z: 5 });
-    } else if (this.phase === 'passage' && hero.z < -16.1 && Math.abs(hero.x) < 14.3) {
+    } else if (this.phase === 'passage' && hero.z < hall.z && Math.abs(hero.x) < hall.halfWidth) {
       this.phase = 'hall';
       this.spawn(combat, HALL_GUARDS, hero, { x: 0, z: -29 });
     } else if (combat.enemies.every(enemy => enemy.dead)) {
@@ -141,15 +161,26 @@ export class StoneHeartMission {
   }
 
   focus(hero: Point) {
-    return this.phase === 'signal' &&
-      Math.hypot(hero.x - STONE_HEART_BEACON.x, hero.z - STONE_HEART_BEACON.z) <= EXPLORATION.interactionRadius &&
-      clearPath(hero, STONE_HEART_BEACON, this.solids, 0.04)
-      ? STONE_HEART_BEACON
-      : undefined;
+    if (this.phase !== 'signal') return;
+    if (this.shrineAvailable && this.withinReach(hero, STONE_HEART_SHRINE)) return STONE_HEART_SHRINE;
+    if (this.withinReach(hero, STONE_HEART_BEACON)) return STONE_HEART_BEACON;
+  }
+
+  private withinReach(hero: Point, point: Point) {
+    return (
+      Math.hypot(hero.x - point.x, hero.z - point.z) <= EXPLORATION.interactionRadius &&
+      clearPath(hero, point, this.solids, 0.04)
+    );
+  }
+
+  consecrate(combat: Combat, hero: Point) {
+    if (this.focus(hero)?.id !== 'shrine' || !combat.cleared || combat.hp <= 0) return false;
+    this.claimed = true;
+    return true;
   }
 
   light(combat: Combat, hero: Point) {
-    if (!this.focus(hero) || !combat.cleared || combat.hp <= 0) return false;
+    if (this.focus(hero)?.id !== 'beacon' || !combat.cleared || combat.hp <= 0) return false;
     this.phase = 'complete';
     this.completeAt = combat.time + 1.2;
     return true;

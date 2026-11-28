@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadHeroModel } from './hero-model-loader.ts';
 import type { BasicAttackDefinition } from '../content/class-definition.ts';
 
 let source: THREE.Group | undefined;
 let loading: Promise<void> | undefined;
 export function loadWarriorAsset() {
-  return (loading ??= new GLTFLoader()
-    .loadAsync(`${import.meta.env.BASE_URL}assets/models/warrior-veteran.glb`)
+  return (loading ??= loadHeroModel('warrior-veteran.glb')
     .then(asset => {
       source = asset.scene;
     })

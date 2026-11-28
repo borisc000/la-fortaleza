@@ -49,6 +49,7 @@ export const RELICS = Object.freeze({
 });
 export type RelicId = keyof typeof RELICS;
 export const RELIC_IDS = Object.freeze(Object.keys(RELICS) as RelicId[]);
+export const ELEMENTAL_RELIC_IDS = Object.freeze(RELIC_IDS.filter(id => RELICS[id].element !== undefined));
 export function isRelic(id: string): id is RelicId {
   return Object.hasOwn(RELICS, id);
 }

@@ -10,6 +10,10 @@ import { MageEffects } from './classes/mage-effects.ts';
 import { ARCHER } from '../content/classes/archer.ts';
 import { ArcherKit } from './classes/archer-kit.ts';
 import { ArcherEffects } from './classes/archer-effects.ts';
+import { PRIEST } from '../content/classes/priest.ts';
+import { PLAY_AREA } from '../content/config.ts';
+import { RangedArsenal } from './classes/ranged-arsenal.ts';
+import type { Bounds } from './movement.ts';
 
 export const ARCHER_RUNTIME: ClassRuntime = Object.freeze({
   definition: ARCHER,
@@ -28,10 +32,16 @@ export const WARRIOR_RUNTIME: ClassRuntime = Object.freeze({
   createKit: () => new WarriorKit(WARRIOR),
   createEffects: (bounds, solids) => new WarriorEffects(bounds, solids),
 });
-export function classRuntime(id: ClassId): ClassRuntime {
+export function classRuntime(id: ClassId, bounds: Bounds = PLAY_AREA): ClassRuntime {
   classDefinition(id); // Do not silently turn an unavailable class into a Warrior.
   if (id === 'warrior') return WARRIOR_RUNTIME;
   if (id === 'mage') return MAGE_RUNTIME;
   if (id === 'archer') return ARCHER_RUNTIME;
+  if (id === 'priest')
+    return {
+      definition: PRIEST,
+      createKit: () => new RangedArsenal('priest', bounds),
+      createEffects: (area, solids) => new MageEffects(area, solids),
+    };
   throw new Error(`Falta la implementaciÃ³n de la clase: ${id}`);
 }

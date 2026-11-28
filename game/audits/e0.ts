@@ -37,6 +37,8 @@ const points = [
   { name: 'Llegada sur E1.1', ...EXPEDITION.start },
   { name: 'Borde suroeste E1.1', x: PLAY_AREA.minX + 3, z: PLAY_AREA.maxZ - 4 },
   { name: 'Borde sureste E1.1', x: PLAY_AREA.maxX - 3, z: PLAY_AREA.maxZ - 4 },
+  { name: 'Encrucijada E0 (referencia)', x: 17, z: 120 },
+  { name: 'Explanada sur E0 (referencia)', x: 2, z: 204 },
   ...(exploration?.objects
     .filter(o => ['chest', 'fountain', 'shop', 'capture'].includes(o.kind))
     .map(o => ({ name: `${o.kind} · ${o.region}`, x: o.x, z: o.z + 4 })) ?? []),

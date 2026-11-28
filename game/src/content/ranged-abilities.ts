@@ -14,7 +14,7 @@ type Definition = {
   cooldown: number;
   duration: number;
 };
-export const RANGED_ABILITIES: Readonly<Record<string, Definition>> = Object.freeze({
+const BASE_ABILITIES: Readonly<Record<string, Definition>> = {
   'mage:orb': {
     name: 'Proyectil mágico',
     base: 'Proyectil de 24; cada cuarto lanzamiento estalla con poder arcano.',
@@ -240,6 +240,45 @@ export const RANGED_ABILITIES: Readonly<Record<string, Definition>> = Object.fre
     cooldown: 10,
     duration: 4,
   },
+};
+
+export const RANGED_ABILITIES: Readonly<Record<string, Definition>> = Object.freeze({
+  ...BASE_ABILITIES,
+  'priest:orb': {
+    ...BASE_ABILITIES['mage:orb'],
+    name: 'Proyectil votivo',
+    base: 'Proyectil de 24 a 9 m. Cada cuarto lanzamiento estalla y concede una barrera.',
+    radius: 9,
+    cooldown: 0.8,
+  },
+  'priest:cataclysm': {
+    ...BASE_ABILITIES['mage:cataclysm'],
+    name: 'Liturgia',
+    base: 'Tres pulsos de 19 en una zona fija de 3,1 m.',
+    damage: 19,
+    radius: 3.1,
+    cooldown: 13,
+  },
+  'priest:guardian-orbs': {
+    ...BASE_ABILITIES['mage:guardian-orbs'],
+    name: 'Cirios custodios',
+    base: 'Un cirio de 10 orbita a 1,9 m durante 5 s.',
+    damage: 10,
+    radius: 1.9,
+  },
+  'priest:nova': {
+    ...BASE_ABILITIES['mage:nova'],
+    name: 'Onda de protección',
+    base: 'Onda de 24 alrededor del Sacerdote, radio de 3,2 m.',
+    damage: 24,
+    radius: 3.2,
+  },
+  'priest:runic-beam': {
+    ...BASE_ABILITIES['mage:runic-beam'],
+    name: 'Haz de vigilia',
+    base: 'Cuatro pulsos de 9 en una línea de 9 m. Hasta cuatro blancos por pulso.',
+    damage: 9,
+  },
 });
 export function abilityData(id: string): Definition {
   return id.startsWith('warrior:')
@@ -322,7 +361,7 @@ export function rangedParameters(s: AbilityState, stats: GeneralRanks = {}) {
     duration,
     width: (0.4 + b.expansion * 0.15) * (1 + (stats.area ?? 0) * 0.04),
     speed:
-      (s.id.startsWith('mage:') ? 16 : 24) *
+      (s.id.startsWith('archer:') ? 24 : 16) *
       (1 + (stats.ballistics ?? 0) * 0.12 + (id === 'arrow' || id === 'siege-shot' ? b.specialization * 0.1 : 0)) *
       (id === 'return-arrows' && f === 1 ? 1.7 : 1),
     banner: (m === 1 ? 0.2 : 0.12) + b.power * 0.02,

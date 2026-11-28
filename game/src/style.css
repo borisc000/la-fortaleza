@@ -513,6 +513,19 @@ progress::-moz-progress-bar {
   line-height: 1.45;
   color: var(--ink-dim);
 }
+#mastery-name,
+#mastery-requirements {
+  display: block;
+}
+#mastery-name {
+  color: var(--ink);
+}
+#mastery-text:is([data-state="ready"], [data-state="active"]) #mastery-name {
+  color: var(--affinity, var(--gold));
+}
+#initial-mastery {
+  margin-top: 5px;
+}
 #element-detail {
   color: #ded4af;
 }
@@ -1305,6 +1318,10 @@ progress::-moz-progress-bar {
   letter-spacing: 0.03em;
   color: #aac7b4;
 }
+.upgrade-card[data-kind="mastery"] small b {
+  color: var(--accent);
+  font-size: 12px;
+}
 .upgrade-card kbd {
   position: absolute;
   top: 10px;
@@ -1403,6 +1420,23 @@ progress::-moz-progress-bar {
   display: grid;
   gap: 8px;
   text-align: left;
+}
+.upgrade-renewal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 10px 0 0;
+}
+.upgrade-panel .upgrade-renewal button {
+  min-height: 44px;
+  margin: 0;
+  width: auto;
+}
+#renew-upgrade-status {
+  color: #d2bf95;
+  font-size: 12px;
 }
 .panel .techniques-summary {
   font-size: 12px;
@@ -1641,6 +1675,15 @@ progress::-moz-progress-bar {
   font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
+.build-chip:has(.build-mastery-detail) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  max-width: 100%;
+}
+.build-mastery-detail {
+  grid-column: 2 / -1;
+  color: var(--ink-dim);
+}
 .damage-breakdown {
   display: grid;
   gap: 6px;
@@ -1680,13 +1723,6 @@ progress::-moz-progress-bar {
 .center-stack,
 .toolbar {
   zoom: var(--ui-scale, 1);
-}
-#app[data-effects="reduced"] :is(.edge-marker, #threat),
-#app[data-effects="reduced"] #combat-hud.low-health::after {
-  animation: none;
-}
-#app[data-effects="reduced"] #hit-direction {
-  display: none;
 }
 .panel #result-stats {
   white-space: pre-line;
@@ -1811,7 +1847,6 @@ progress::-moz-progress-bar {
     padding-top: 6px;
     font-size: 13px;
   }
-  #mastery-text,
   #relics-hud,
   #impetus-expiry,
   .auto-line,
@@ -1819,6 +1854,10 @@ progress::-moz-progress-bar {
   #group-text,
   .toolbar #capture {
     display: none;
+  }
+  #mastery-text {
+    font-size: 10px;
+    line-height: 1.25;
   }
   #encounter-clock {
     font-size: 24px;
@@ -1889,6 +1928,17 @@ progress::-moz-progress-bar {
   .upgrade-symbol {
     display: none;
   }
+  .upgrade-panel[data-choice="mastery"] .upgrade-options {
+    margin-top: 12px;
+  }
+  .upgrade-panel[data-choice="upgrade"] .upgrade-options[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .upgrade-panel[data-choice="mastery"] .upgrade-card {
+    min-height: 0;
+    padding: 12px 16px;
+    gap: 6px;
+  }
   .stat-grid {
     margin-top: 10px;
   }
@@ -1943,14 +1993,6 @@ progress::-moz-progress-bar {
   }
   .upgrade-kind {
     display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
   }
 }
 
@@ -2188,6 +2230,14 @@ progress {
 #boss-action {
   color: #ffcf9e;
   letter-spacing: 0.06em;
+}
+#boss-action[data-castellan-phase="impact"] {
+  color: #ffad9e;
+  font-weight: 650;
+}
+#boss-action:is([data-castellan-phase="recovery"], [data-castellan-phase="interrupted"]) {
+  color: #e6e2a9;
+  font-weight: 650;
 }
 .location {
   background: none;
@@ -2931,10 +2981,17 @@ progress {
     font-size: 18px;
   }
 }
+#app[data-effects="reduced"] *,
+#app[data-effects="reduced"] *::before,
+#app[data-effects="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  #app *,
+  #app *::before,
+  #app *::after {
     animation: none !important;
     transition: none !important;
   }

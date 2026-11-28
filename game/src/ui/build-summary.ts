@@ -6,8 +6,20 @@ import { UPGRADES, UPGRADE_IDS } from '../content/progression.ts';
 import { classAffinity } from '../content/class-definition.ts';
 import type { ClassDefinition } from '../content/class-definition.ts';
 import type { Run } from '../domain/run.ts';
+import type { Progression } from '../domain/progression.ts';
 import { techniqueSummary } from '../app/techniques.ts';
 import { createIcon, iconPath } from '../app/icons.ts';
+
+export function masteryStatus(progression: Progression, definition: ClassDefinition) {
+  const { element, affinityRank, core, mastery } = progression;
+  const affinity = element ? classAffinity(definition, element) : undefined;
+  return {
+    name: affinity?.mastery ?? 'Maestría elemental',
+    description: affinity?.masteryDescription,
+    requirements: `Afinidad ${affinityRank}/3 · Núcleo ${core || mastery ? 'reunido' : 'pendiente'}`,
+    state: mastery ? 'active' : progression.masteryReady ? 'ready' : 'pending',
+  } as const;
+}
 
 /** Turns "3 → 4" inside a rank line into a before/after step so the change reads at a glance. */
 export function rankNodes(text: string) {
@@ -83,8 +95,6 @@ export function renderBuild(container: HTMLElement, run: Run, definition: ClassD
   const affinity: HTMLElement[] = [];
   if (p.element)
     affinity.push(buildChip(iconPath(p.element), ELEMENTS[p.element].name, `${p.affinityRank}/3`, p.element));
-  if (p.element && p.mastery)
-    affinity.push(buildChip(iconPath('mastery'), classAffinity(definition, p.element).mastery, '', p.element));
   if (p.secondaryElement)
     affinity.push(
       buildChip(
@@ -95,6 +105,16 @@ export function renderBuild(container: HTMLElement, run: Run, definition: ClassD
       ),
     );
   if (affinity.length) groups.push(['Afinidad', affinity]);
+  if (p.element) {
+    const mastery = masteryStatus(p, definition);
+    const stateLabel = mastery.state === 'active' ? 'Activa' : mastery.state === 'ready' ? 'Disponible' : 'Pendiente';
+    const chip = buildChip(iconPath('mastery'), mastery.name, stateLabel, p.element);
+    const detail = document.createElement('p');
+    detail.className = 'build-mastery-detail';
+    detail.textContent = mastery.state === 'active' ? (mastery.description ?? '') : mastery.requirements;
+    chip.append(detail);
+    groups.push(['Maestría principal', [chip]]);
+  }
   if (p.relics.length) groups.push(['Reliquias', p.relics.map(id => buildChip(iconPath(id), RELICS[id].name))]);
   const stats = p.development
     ? Object.entries(p.development.ranks(p))

@@ -83,6 +83,20 @@ test('audio activates only on gesture, pause cancels voices and world sounds can
   assert.equal(f.factories(), 1);
 });
 
+test('priority warnings replace an ordinary voice in a full mix', async () => {
+  const f = audioFixture();
+  await f.audio.unlock();
+  f.audio.setPlaying(true);
+  for (const cue of ['hit', 'whirlwind', 'coin', 'heal', 'capture', 'secured', 'spell', 'arrow'] as const)
+    f.audio.cue(cue);
+  f.audio.cue('castellan');
+  f.audio.cue('rain');
+  assert.equal(f.nodes.length, 9);
+  assert.equal(f.nodes.filter(node => !node.stopped).length, 8);
+  assert.ok(f.nodes[0].disconnected);
+  f.audio.dispose();
+});
+
 test('audio throttles mass hits, caps voices and handles mute, volume and unavailable audio', async () => {
   const f = audioFixture();
   await f.audio.unlock();

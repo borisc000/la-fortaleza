@@ -1,6 +1,12 @@
 import type { Element } from './elements.ts';
+import type { PlayableClass } from './ability-schema.ts';
 
-export type ClassId = 'warrior' | 'mage' | 'archer' | 'armored';
+export type ClassId = PlayableClass | 'armored';
+
+export function requiresInitialAffinity(id: ClassId) {
+  return id === 'mage' || id === 'priest';
+}
+
 export type BasicAttackDefinition = Readonly<{
   damage: number;
   range: number;

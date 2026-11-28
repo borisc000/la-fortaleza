@@ -84,7 +84,14 @@ for (const cls of ['warrior', 'mage', 'archer'] as const)
               const x = waiting ? 0 : Math.sin((i * Math.PI) / 12),
                 z = waiting ? 0 : Math.cos((i * Math.PI) / 12),
                 ahead = { x: body.x + x * 2, z: body.z + z * 2 };
-              if (Math.abs(ahead.x) > 30 || ahead.z < -30 || ahead.z > 40) continue;
+              // Loot can land beyond the old hard-coded inner rectangle; stay inside the real arena.
+              if (
+                ahead.x < bounds.minX + 1 ||
+                ahead.x > bounds.maxX - 1 ||
+                ahead.z < bounds.minZ + 1 ||
+                ahead.z > bounds.maxZ - 1
+              )
+                continue;
               let score = target
                 ? -Math.hypot(ahead.x - target.x, ahead.z - target.z) * 0.8
                 : -Math.hypot(ahead.x, ahead.z - 7) * 0.2;

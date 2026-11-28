@@ -8,5 +8,5 @@ export function relicSummary(p: Progression) {
 export function affinitySummary(p: Progression) {
   if (!p.element) return 'Afinidad · elige al nivel 2';
   const rank = ['', 'I', 'II', 'III'];
-  return `${ELEMENTS[p.element].name} ${rank[p.affinityRank]}${p.secondaryElement ? ` + ${ELEMENTS[p.secondaryElement].name} ${rank[p.secondaryRank]} de apoyo` : ''}${p.mastery ? ' · Maestría principal' : ''}`;
+  return `${ELEMENTS[p.element].name} ${rank[p.affinityRank]}${p.secondaryElement ? ` + ${ELEMENTS[p.secondaryElement].name} ${rank[p.secondaryRank]} de apoyo` : ''}`;
 }

@@ -120,7 +120,8 @@ export function upgradeKind(id: string): { kind: UpgradeKind; label: string } {
 
 /** Icon path for an option, ability or relic id; undefined when only the text symbol exists (legacy techniques). */
 export function iconPath(id: string, element = ''): string | undefined {
-  if (id.startsWith('ability:')) return ABILITY_ICONS[id.slice(8).split('/')[0]];
+  if (id.startsWith('ability:')) return iconPath(id.slice(8).split('/')[0], element);
+  if (id.startsWith('priest:')) return ABILITY_ICONS[id.replace('priest:', 'mage:')];
   if (id.startsWith('stat:')) return STAT_ICONS[id.slice(5)];
   if (id.startsWith('secondary_')) {
     const second = id.slice(10);

@@ -123,7 +123,7 @@ export const warriorId = (id: string) => id.slice('warrior:'.length) as WarriorA
 export const GENERAL_STATS = {
   damage: ['Poder', '+8 % de daño base'],
   vitality: ['Vitalidad', '+15 de vida máxima y recupera 15'],
-  speed: ['Paso', '+0,3 m/s, hasta 6,5 m/s'],
+  speed: ['Paso', '+0,3 m/s al caminar'],
   collection: ['Recogida', '+0,4 m de atracción y recogida'],
   celerity: ['Celeridad', '−4 % de recarga de habilidades'],
   cadence: ['Cadencia básica', '−4 % de intervalo del ataque básico'],

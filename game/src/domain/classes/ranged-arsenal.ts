@@ -14,9 +14,14 @@ import { chooseTarget } from '../targeting.ts';
 import { segmentDistance } from '../projectiles.ts';
 import { displaceFrom } from '../forced-movement.ts';
 import { ENEMIES } from '../../content/enemies.ts';
+import { PRIEST, PRIEST_WARD } from '../../content/classes/priest.ts';
 
 type Params = ReturnType<typeof rangedParameters>;
-type Node = Point & { uses: number; last: Map<number, number>; triggered?: number };
+type Node = Point & {
+  uses: number;
+  last: Map<number, number>;
+  triggered?: number;
+};
 type Action = {
   id: number;
   skill: AbilityState;
@@ -100,7 +105,7 @@ export type RangedVisual = Readonly<{
 
 /** Shared scheduling/collision only; the two repertoires retain distinct executors. */
 export class RangedArsenal implements HeroKit {
-  readonly classId: 'mage' | 'archer';
+  readonly classId: 'mage' | 'archer' | 'priest';
   readonly state: HeroKitState & { projectiles: Shot[] } = {
     cooldown: 0,
     skillCooldown: 0,
@@ -130,10 +135,16 @@ export class RangedArsenal implements HeroKit {
   private impactFlashes: { birth: number; visual: RangedVisual }[] = [];
   private visuals: RangedVisual[] = [];
   private bounds: Bounds;
-  constructor(classId: 'mage' | 'archer', bounds: Bounds) {
+  constructor(classId: RangedArsenal['classId'], bounds: Bounds) {
     this.classId = classId;
     this.bounds = bounds;
     this.abilities = new AbilityBook(classId).snapshot;
+  }
+  private get castsSpells() {
+    return this.classId !== 'archer';
+  }
+  private get definition() {
+    return this.classId === 'priest' ? PRIEST : this.castsSpells ? MAGE : ARCHER;
   }
   get presentation(): readonly RangedVisual[] {
     return this.visuals;
@@ -168,7 +179,7 @@ export class RangedArsenal implements HeroKit {
     if (this.classId === 'archer' && s.passiveRemaining <= 1e-8) s.passiveStacks = 0;
     if (s.attack) {
       s.attack.age += dt;
-      if (s.attack.age >= (this.classId === 'mage' ? 0.4 : 0.32)) s.attack = undefined;
+      if (s.attack.age >= this.definition.basic.duration) s.attack = undefined;
     }
     if (s.barrier) {
       s.barrier.remaining -= dt;
@@ -283,7 +294,7 @@ export class RangedArsenal implements HeroKit {
       extra: Partial<Shot> = {},
     ) => {
       if (s.projectiles.length >= 32 || !clearPath(hero, origin, solids, 0.04)) return;
-      const speed = p.speed * (this.classId === 'mage' ? mageProjectile(loadout).speed / 16 : arrowSpeed(loadout) / 24);
+      const speed = p.speed * (this.castsSpells ? mageProjectile(loadout).speed / 16 : arrowSpeed(loadout) / 24);
       s.projectiles.push({
         ...origin,
         previous: { ...origin },
@@ -304,7 +315,7 @@ export class RangedArsenal implements HeroKit {
         hitIds: new Set(),
         maxHits: 1,
         decay: 0.85,
-        width: this.classId === 'mage' ? mageProjectile(loadout).radius : 0.09,
+        width: this.castsSpells ? mageProjectile(loadout).radius : 0.09,
         precision: false,
         echo: source === 'ability-extra',
         timeout: 4,
@@ -474,28 +485,28 @@ export class RangedArsenal implements HeroKit {
       i++;
     }
 
-    const basic = this.abilities.find(a => a.id === `${this.classId}:${this.classId === 'mage' ? 'orb' : 'arrow'}`)!;
+    const basic = this.abilities.find(a => a.id === `${this.classId}:${this.castsSpells ? 'orb' : 'arrow'}`)!;
     const bp = rangedParameters(basic, this.stats),
-      definition = this.classId === 'mage' ? MAGE : ARCHER;
+      definition = this.definition;
     const range = Math.min(
       definition.basic.range * 1.75,
-      bp.radius + (this.classId === 'mage' ? mageRange(c.loadout) : archerRange(c.loadout)) - definition.basic.range,
+      bp.radius +
+        (this.castsSpells ? mageRange(c.loadout) - MAGE.basic.range : archerRange(c.loadout) - ARCHER.basic.range),
     );
     s.targetId = chooseTarget(hero, alive, s.targetId, solids, range);
     const target = alive.find(e => e.id === s.targetId);
-    if (!s.attack && s.cooldown <= 1e-8 && target && (this.classId !== 'mage' || c.loadout.element)) {
-      const loadout = { ...c.loadout, pureElemental: this.classId === 'mage' };
+    if (!s.attack && s.cooldown <= 1e-8 && target && (!this.castsSpells || c.loadout.element)) {
+      const loadout = { ...c.loadout, pureElemental: this.castsSpells };
       this.pendingBasic = {
         skill: basic,
         p: { ...bp, radius: range },
         loadout,
-        multiplier: c.damageMultiplier * (this.classId === 'mage' ? 1 + 0.1 * Math.max(0, c.loadout.rank - 1) : 1),
-        pierce:
-          this.classId === 'mage'
-            ? 1 + basic.branches.specialization
-            : ARCHER_KIT.precision.targets[s.passiveStacks] +
-              basic.branches.expansion +
-              (loadout.element === 'air' ? (loadout.mastery ? 2 : 1) : 0),
+        multiplier: c.damageMultiplier * (this.castsSpells ? 1 + 0.1 * Math.max(0, c.loadout.rank - 1) : 1),
+        pierce: this.castsSpells
+          ? 1 + basic.branches.specialization
+          : ARCHER_KIT.precision.targets[s.passiveStacks] +
+            basic.branches.expansion +
+            (loadout.element === 'air' ? (loadout.mastery ? 2 : 1) : 0),
       };
       s.attack = {
         id: c.nextId(),
@@ -509,11 +520,18 @@ export class RangedArsenal implements HeroKit {
     if (s.attack && !s.attack.released && s.attack.age + 1e-8 >= definition.basic.windup && this.pendingBasic) {
       const a = this.pendingBasic;
       s.attack.released = true;
-      const empowered = this.classId === 'mage' && s.passiveStacks >= (a.skill.finisher === 0 ? 2 : 3);
-      if (this.classId === 'mage') s.passiveStacks = empowered ? 0 : s.passiveStacks + 1;
-      if (empowered && a.loadout.element === 'earth' && !s.barrierCooldown) {
-        this.barrier(MAGE_KIT.earth.guard[Math.max(0, Math.min(2, a.loadout.rank - 1))], 4);
-        s.barrierCooldown = 6;
+      const empowered = this.castsSpells && s.passiveStacks >= (a.skill.finisher === 0 ? 2 : 3);
+      if (this.castsSpells) s.passiveStacks = empowered ? 0 : s.passiveStacks + 1;
+      if (empowered && !s.barrierCooldown) {
+        const rank = Math.max(0, Math.min(2, a.loadout.rank - 1));
+        if (this.classId === 'priest') {
+          this.barrier(PRIEST_WARD.strength[rank], PRIEST_WARD.duration);
+          s.barrierCooldown = PRIEST_WARD.cooldown;
+          c.emit('stone-guard', 0, s.barrier!.amount, hero, 'spell', s.attack.id);
+        } else if (a.loadout.element === 'earth') {
+          this.barrier(MAGE_KIT.earth.guard[rank], 4);
+          s.barrierCooldown = 6;
+        }
       }
       shoot(
         a.skill,
@@ -522,7 +540,7 @@ export class RangedArsenal implements HeroKit {
         a.multiplier * (empowered ? 1.6 : 1),
         hero,
         s.attack.yaw,
-        this.classId === 'mage' ? 'spell' : 'arrow',
+        this.castsSpells ? 'spell' : 'arrow',
         {
           maxHits: Math.min(10, a.pierce),
           decay: 1,
@@ -563,15 +581,15 @@ export class RangedArsenal implements HeroKit {
             );
         }
       }
-      c.emit(this.classId === 'mage' ? 'spell-cast' : 'arrow-shot', 0, empowered ? 1 : a.pierce, hero);
+      c.emit(this.castsSpells ? 'spell-cast' : 'arrow-shot', 0, empowered ? 1 : a.pierce, hero);
     }
 
     for (const skill of this.abilities.filter(a => a.id !== basic.id)) {
       const p = rangedParameters(skill, this.stats),
         id = p.id;
       const targets = near(hero, ['nova', 'guardian-orbs'].includes(id) ? p.radius : id === 'spike-trap' ? 8 : range);
-      if (!targets.length || (this.classId === 'mage' && !c.loadout.element)) continue;
-      const loadout = { ...c.loadout, pureElemental: this.classId === 'mage' };
+      if (!targets.length || (this.castsSpells && !c.loadout.element)) continue;
+      const loadout = { ...c.loadout, pureElemental: this.castsSpells };
       let count =
         id === 'cataclysm'
           ? 3 + skill.branches.specialization
@@ -605,7 +623,7 @@ export class RangedArsenal implements HeroKit {
         origin: { x: hero.x, z: hero.z },
         yaw: Math.atan2(hero.x - targets[0].x, hero.z - targets[0].z),
         target: targets[0].id,
-        multiplier: c.damageMultiplier * (this.classId === 'mage' ? 1 + 0.1 * Math.max(0, loadout.rank - 1) : 1),
+        multiplier: c.damageMultiplier * (this.castsSpells ? 1 + 0.1 * Math.max(0, loadout.rank - 1) : 1),
         loadout,
         pulses: 0,
         count,
@@ -653,11 +671,11 @@ export class RangedArsenal implements HeroKit {
       if (id === 'cataclysm' || id === 'rain') {
         const masteryRadius = a.loadout.mastery
           ? a.loadout.element === 'water'
-            ? this.classId === 'mage'
+            ? this.castsSpells
               ? 1.25
               : 1.2
             : a.loadout.element === 'air'
-              ? this.classId === 'mage'
+              ? this.castsSpells
                 ? 1.3
                 : 1.25
               : 1
@@ -688,12 +706,14 @@ export class RangedArsenal implements HeroKit {
           loadout: a.loadout,
           multiplier: a.multiplier,
         };
+        const lastSeal = id === 'cataclysm' && f === 0;
+        // Último sello owns the final pulse. Falla tectónica moves its bonus one pulse earlier when both apply.
+        const earthPulse = a.count - (lastSeal ? 1 : 0);
+        const earthMastery = a.loadout.element === 'earth' && a.loadout.mastery;
         while (a.pulses < a.count && a.age + 1e-8 >= 0.65 + a.pulses * 0.35) {
           a.pulses++;
-          const final = a.pulses === a.count,
-            factor =
-              (final && a.loadout.element === 'earth' && a.loadout.mastery ? 2 : 1) *
-              (id === 'cataclysm' && final && f === 0 ? 2 : 1);
+          const amplified = (lastSeal && a.pulses === a.count) || (earthMastery && a.pulses === earthPulse);
+          const factor = amplified ? 2 : 1;
           if (a.fractures)
             for (const point of a.fractures) area(a, point, point.radius, factor * 0.55, false, 'cataclysm');
           else area(a, a.center, radius, factor, false, id === 'cataclysm' ? 'cataclysm' : 'rain');
@@ -999,7 +1019,7 @@ export class RangedArsenal implements HeroKit {
   }
   finishStep() {
     this.actions = this.actions.filter(a => a.age + 1e-8 < a.duration);
-    const initial = `${this.classId}:${this.classId === 'mage' ? 'cataclysm' : 'rain'}`;
+    const initial = `${this.classId}:${this.castsSpells ? 'cataclysm' : 'rain'}`;
     if (!this.actions.some(a => a.skill.id === initial)) this.state.area = undefined;
     this.state.skillCooldown = this.state.area ? 0 : this.clock.remaining(initial);
   }

@@ -23,16 +23,21 @@ import { createHordeView } from './rendering/horde.ts';
 import { createExplorationView } from './rendering/exploration.ts';
 import { loadAssets } from './rendering/assets.ts';
 import { createWorld } from './rendering/world.ts';
+import { disposeSceneMeshes } from './rendering/scene-meshes.ts';
+import { createTorchFitting, flameGeometry } from './rendering/torch-flame.ts';
 import {
   buildArrow,
   buildBarrel,
   buildCampfire,
+  buildCurtainWall,
   buildGate,
   buildLadder,
   buildRam,
   buildShield,
   buildStake,
+  createPieceIron,
   createPieceMaterials,
+  EAST_CURTAIN_BAY,
   type Kit,
   type PieceMaterials,
   pieceGroup,
@@ -78,6 +83,8 @@ const enemyArt = {
   soldier: ['enemy-infantry.ts', 'Sombrero de hierro, rodela de madera y espada corta de guarnición.'],
   archer: ['enemy-infantry.ts', 'Capucha azul ceniza, virotes al hombro y ballesta de madera con verga de metal.'],
   charger: ['enemy-charger.ts', 'Cuernos curvados, bandas de asedio y mazo pesado de dos caras.'],
+  protector: ['enemy-support.ts', 'Pavés rectangular con marca de hueso, hombros anchos y casco de hierro.'],
+  caster: ['enemy-support.ts', 'Capucha alta, hábito de ceniza y báculo con un incensario enjaulado.'],
   elite: ['enemy-lords.ts', 'Armadura asimétrica, manto ocre y núcleo ámbar engastado en el peto.'],
   boss: ['enemy-lords.ts', 'Corona hendida, manto púrpura, núcleo violeta y mandoble.'],
 } as const;
@@ -168,7 +175,7 @@ export const catalog: CatalogItem[] = [
     note: 'Versión anterior conservada para comparación.',
     create: () => characterPreview(previousMage(), classDefinition('mage')),
   },
-  ...(['thrall', 'soldier', 'archer', 'charger', 'elite', 'boss'] as const).map(kind => ({
+  ...(['thrall', 'soldier', 'archer', 'charger', 'protector', 'caster', 'elite', 'boss'] as const).map(kind => ({
     id: `enemy-${kind}`,
     name: ENEMIES[kind].name,
     category: 'Enemigos',
@@ -185,17 +192,40 @@ export const catalog: CatalogItem[] = [
       return { root, dispose: () => view.dispose() };
     },
   })),
-  ...(['chest', 'fountain', 'coins', 'supply', 'shop', 'capture'] as const).map((kind, i) => ({
-    id: kind,
-    name: ['Cofre', 'Fuente', 'Monedas', 'Suministro', 'Puesto del mercader', 'Estandarte de captura'][i],
+  ...(['chest', 'fountain', 'coins', 'supply', 'shop', 'capture', 'capture-watch', 'altar'] as const).map((id, i) => ({
+    id,
+    name: [
+      'Cofre',
+      'Fuente',
+      'Monedas',
+      'Suministro',
+      'Puesto del mercader',
+      'Estandarte de captura',
+      'Estandarte de la atalaya',
+      'Altar de los Sellos',
+    ][i],
     category: 'Objetos',
     source: 'rendering/exploration.ts',
     note: 'Objeto real del escenario, en estado disponible. Revisar lectura a distancia, materiales y detalle.',
     create: () => {
       const root = new THREE.Scene(),
         view = createExplorationView(root);
+      const watch = id === 'capture-watch';
       view.update(
-        [{ id: 1, x: 0, z: 0, kind, status: 'available', discovered: true, amount: 1, uses: 1, region: 'Laboratorio' }],
+        [
+          {
+            id: 1,
+            x: 0,
+            z: 0,
+            kind: watch ? 'capture' : id,
+            captureVariant: watch ? 'watch' : undefined,
+            status: 'available',
+            discovered: true,
+            amount: 1,
+            uses: 1,
+            region: 'Laboratorio',
+          },
+        ],
         undefined,
         0,
       );
@@ -212,6 +242,18 @@ export const catalog: CatalogItem[] = [
         name: 'Puerta y torres',
         note: 'Pieza de referencia E2: torres redondas adelantadas, cuerpo de guardia, rastrillo bajado, cadalso de madera y daños de asedio, con el desgaste de E2.2. Sin muralla ni antorchas, que se animan en el juego.',
         build: (kit: Kit, m: PieceMaterials) => buildGate(kit, m),
+      },
+      {
+        id: 'curtain-wall-besieged',
+        name: 'Lienzo oriental · Asediado',
+        note: 'Tramo de la muralla oriental en Los dominios exteriores, con las almenas astilladas y restos de madera tras el asedio.',
+        build: (kit: Kit, m: PieceMaterials) => buildCurtainWall(kit, m, EAST_CURTAIN_BAY),
+      },
+      {
+        id: 'curtain-wall-repaired',
+        name: 'Lienzo oriental · Reparado',
+        note: 'El mismo tramo con albardillas repuestas, defensa de madera y una bandera entera. Variante preparada para La primera bandera.',
+        build: (kit: Kit, m: PieceMaterials) => buildCurtainWall(kit, m, { ...EAST_CURTAIN_BAY, state: 'repaired' }),
       },
       {
         id: 'siege-remains',
@@ -269,11 +311,27 @@ export const catalog: CatalogItem[] = [
     },
   })),
   {
+    id: 'torch-wall',
+    name: 'Antorcha de la fortaleza',
+    category: 'Escenario',
+    source: 'rendering/torch-flame.ts',
+    note: 'Soporte de hierro de la puerta y llama de tres lenguas compartida con los fuegos de El corazón de piedra.',
+    create: () => {
+      const { root } = createTorchFitting(
+        new THREE.Vector3(),
+        new THREE.Vector3(0, 0.35, 0.55),
+        createPieceIron([new THREE.Vector4(), new THREE.Vector4()]),
+        flameGeometry(),
+      );
+      return { root, dispose: () => disposeSceneMeshes(root) };
+    },
+  },
+  {
     id: 'world',
     name: 'Los dominios exteriores',
     category: 'Escenario',
     source: 'rendering/world.ts',
-    note: 'Conjunto completo del mapa, incluido terreno lejano. La arquitectura está agrupada por material: todavía no se inspeccionan torres y muros individualmente.',
+    note: 'Conjunto completo del mapa, incluido terreno lejano. La arquitectura está agrupada por material: el lienzo oriental y la puerta se pueden inspeccionar por separado.',
     create: async () => {
       const assets = await loadAssets(4, () => {}),
         world = createWorld(assets);

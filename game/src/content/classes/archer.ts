@@ -21,19 +21,20 @@ export const ARCHER: ClassDefinition = Object.freeze({
       description: 'Flechas más rápidas, alcance de 14 m y un blanco adicional por flecha.',
       upgradeDescription: 'El alcance aumenta a 15/16 m y las flechas vuelan más rápido.',
       mastery: 'Cazador del vendaval',
-      masteryDescription: 'Cada flecha atraviesa otro blanco adicional y la lluvia gana un 25 % de radio.',
+      masteryDescription: 'La flecha básica atraviesa un blanco más. Lluvia de flechas gana hasta un 25 % de radio.',
     }),
     fire: Object.freeze({
       description: 'Flechas incendiarias: 30 % del daño se vuelve Fuego y aplica quemadura de 3 s.',
       upgradeDescription: 'Aumenta la proporción de Fuego al 40/50 % y la potencia de la quemadura.',
       mastery: 'Lluvia incendiaria',
-      masteryDescription: 'Lluvia de flechas pasa de cuatro a seis descargas incendiarias.',
+      masteryDescription: 'Lluvia de flechas añade dos descargas incendiarias.',
     }),
     water: Object.freeze({
       description: 'Flechas de Agua: ralentizan y su primer impacto libera una salpicadura cercana.',
       upgradeDescription: 'Aumenta la proporción de Agua al 40/50 % y el daño de salpicadura a 8/10.',
       mastery: 'Diluvio perforante',
-      masteryDescription: 'Lluvia gana un 20 % de radio y las salpicaduras de las flechas crecen de 1,2 a 1,8 m.',
+      masteryDescription:
+        'Lluvia de flechas gana hasta un 20 % de radio y la salpicadura de la flecha básica llega a 1,8 m.',
     }),
   }),
 });

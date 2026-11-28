@@ -15,23 +15,26 @@ const bounds = { minX: -25, maxX: 25, minZ: -25, maxZ: 25 },
   hero = { x: 0, z: 0, yaw: 0 },
   dt = 1 / 60;
 function build(id: string, path: 0 | 1, level = 10) {
-  const cls = id.split(':')[0] as 'mage' | 'archer',
+  const cls = id.split(':')[0] as RangedArsenal['classId'],
     book = new AbilityBook(cls);
   if (!book.snapshot.some(s => s.id === id)) assert.ok(book.apply(book.revision, { id, kind: 'learn' }));
   while (book.snapshot.find(s => s.id === id)!.level < level) {
     const options = book.options().filter(o => o.id === id);
     assert.ok(book.apply(book.revision, path ? options.at(-1)! : options[0]));
   }
-  return book.snapshot.filter(s => s.id === id || s.id === `${cls}:${cls === 'mage' ? 'orb' : 'arrow'}`);
+  return book.snapshot.filter(s => s.id === id || s.id === `${cls}:${cls === 'archer' ? 'arrow' : 'orb'}`);
 }
 function fixture(
-  cls: 'mage' | 'archer',
+  cls: RangedArsenal['classId'],
   positions = [
     { x: 0, z: -2 },
     { x: 0.7, z: -3 },
     { x: -0.7, z: -4 },
   ],
-  walls: { min: { x: number; z: number }; max: { x: number; z: number } }[] = [],
+  walls: {
+    min: { x: number; z: number };
+    max: { x: number; z: number };
+  }[] = [],
 ) {
   const c = new Combat(bounds, walls, positions, false, {
       ...classRuntime(cls),
@@ -43,7 +46,11 @@ function fixture(
     e.hp = e.maxHp = 100000;
     e.cooldown = 10000;
   }
-  c.loadout = { element: 'fire', rank: 1, mastery: false };
+  c.loadout = {
+    element: cls === 'priest' ? 'water' : 'fire',
+    rank: 1,
+    mastery: false,
+  };
   return { c, kit };
 }
 
@@ -81,10 +88,10 @@ test('both classes use four-slot progression, develop all levels, and reject dou
 for (const id of Object.keys(RANGED_ABILITIES))
   test(`${id}: both level-ten paths produce real combat effects`, () => {
     for (const path of [0, 1] as const) {
-      const cls = id.split(':')[0] as 'mage' | 'archer',
+      const cls = id.split(':')[0] as RangedArsenal['classId'],
         { c, kit } = fixture(cls);
       kit.abilities = build(id, path);
-      if (!['mage:orb', 'archer:arrow', 'mage:mirror', 'archer:hunting-beacon'].includes(id))
+      if (!['mage:orb', 'priest:orb', 'archer:arrow', 'mage:mirror', 'archer:hunting-beacon'].includes(id))
         kit.state.cooldown = 10000;
       let direct = 0,
         defensive = false;
@@ -200,7 +207,12 @@ test('beacon modifies incoming damage only for marked enemies; traps use a separ
   const run = new Run(bounds, [], 1, 'archer', undefined, TRAINING_EXPEDITION),
     p = run.progression,
     kit = run.combat.heroKit as RangedArsenal;
-  assert.ok(p.development!.book.apply(p.development!.book.revision, { id: 'archer:hunting-beacon', kind: 'learn' }));
+  assert.ok(
+    p.development!.book.apply(p.development!.book.revision, {
+      id: 'archer:hunting-beacon',
+      kind: 'learn',
+    }),
+  );
   syncLoadout(p, run.combat);
   const { c, kit: k } = fixture('archer');
   k.abilities = build('archer:hunting-beacon', 0);

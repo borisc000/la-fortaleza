@@ -41,9 +41,20 @@ function readSettings(): ViewSettings {
   }
 }
 
-export function bindSettings(sound: GameAudio, signal: AbortSignal, hooks: SettingsHooks): ViewSettings {
+export function bindSettings(sound: GameAudio, signal: AbortSignal, hooks: SettingsHooks) {
   const settings = readSettings();
   const app = element('app');
+  const effectsControl = element('reduce-effects');
+  const systemNote = element('reduce-effects-system');
+  const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+  const reducedEffects = () => settings.reducedEffects || motionPreference.matches;
+  const syncEffects = () => {
+    app.dataset.effects = reducedEffects() ? 'reduced' : 'full';
+    systemNote.hidden = !motionPreference.matches;
+    if (motionPreference.matches) effectsControl.setAttribute('aria-describedby', systemNote.id);
+    else effectsControl.removeAttribute('aria-describedby');
+  };
+  motionPreference.addEventListener('change', syncEffects, { signal });
   const quality = element<HTMLSelectElement>('quality');
   const sliders = [
     ['distance', 'distance', n => `${n.toLocaleString('es-CL')} m`],
@@ -67,7 +78,7 @@ export function bindSettings(sound: GameAudio, signal: AbortSignal, hooks: Setti
     }
     for (const [id, key] of toggles) element<HTMLInputElement>(id).checked = settings[key];
     app.style.setProperty('--ui-scale', String(settings.uiScale / 100));
-    app.dataset.effects = settings.reducedEffects ? 'reduced' : '';
+    syncEffects();
     sound.setEnabled(settings.soundEnabled);
     sound.setVolume(settings.volume / 100);
   }
@@ -96,7 +107,7 @@ export function bindSettings(sound: GameAudio, signal: AbortSignal, hooks: Setti
   }
   element('reset-settings').addEventListener('click', () => update(DEFAULTS), { signal });
   sync();
-  return settings;
+  return { settings, reducedEffects };
 }
 
 /** Interface sounds: a soft tick when a control gains hover or focus, a click when it is pressed. Cards and offers keep their own cues. */

@@ -15,6 +15,22 @@ const SOURCE_NAMES: Record<string, string> = {
   enemy: 'Otros',
 };
 
+function nextAttempt(run: UiContext['run']) {
+  if (run.stoneHeart)
+    return 'En tu próxima expedición, usa los arcos para cubrirte y despeja el camino hacia la almenara.';
+  if (run.phase === 'boss')
+    return 'En tu próxima expedición, esquiva las marcas del Castellano y vuelve a su alcance durante la recuperación.';
+  if (run.phase === 'elite-gate')
+    return 'En tu próxima expedición, busca al Portador cuando aparezca a los 2:30. Derrótalo para abrir el acceso al Castellano.';
+  if (!run.progression.element)
+    return 'En tu próxima expedición, recoge cristales de esencia hasta el nivel 2 y elige tu afinidad.';
+  if (run.progression.affinityRank < 3)
+    return 'En tu próxima expedición, lleva tu afinidad principal a rango III. Busca el núcleo que deja un élite.';
+  if (!run.progression.mastery)
+    return 'En tu próxima expedición, recoge el núcleo de un élite y elige Despertar maestría.';
+  return 'En tu próxima expedición, sigue los caminos abiertos para dejar atrás a la horda y recoger esencia sin acorralarte.';
+}
+
 /** Pause summary: time, kills, level, coins and current build. */
 export function renderPauseSummary(ctx: UiContext) {
   const run = ctx.run;
@@ -42,8 +58,8 @@ export function renderResults(ctx: UiContext, tally: DamageTally) {
   element('result-description').textContent = victory
     ? run.stoneHeart
       ? 'Recuperaste el recinto. La escalera sellada del salón conduce a las dependencias inferiores.'
-      : 'Sobreviviste al asedio y recuperaste los dominios exteriores.'
-    : 'Vuelve a intentarlo. Sal de las líneas y círculos marcados antes de que lleguen los golpes.';
+      : 'El acceso exterior queda despejado. La expedición se prepara para entrar en el patio y recuperar el recinto.'
+    : nextAttempt(run);
   fillTiles(
     element('result-grid'),
     [
@@ -85,7 +101,14 @@ export function renderResults(ctx: UiContext, tally: DamageTally) {
     }),
   );
   renderBuild(element('result-build'), run, definition);
-  element('results').dataset.outcome = victory ? 'victory' : 'defeat';
+  const nextExpedition = victory && run.expeditionId === 'exterior';
+  const results = element('results');
+  results.dataset.outcome = victory ? 'victory' : 'defeat';
+  results.classList.toggle('has-next-expedition', nextExpedition);
+  element('next-expedition').hidden = !nextExpedition;
+  const retry = element('restart');
+  retry.classList.toggle('primary', !nextExpedition);
+  retry.classList.toggle('secondary', nextExpedition);
   const chests = run.exploration.chestsOpened;
   const destination = run.stoneHeart
     ? victory

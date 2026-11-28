@@ -1,4 +1,4 @@
-import { CAPTURE } from '../content/activities.ts';
+import { PORTADOR_TACTIC } from '../content/campaign.ts';
 import { BOSS_FURY, ENEMIES } from '../content/enemies.ts';
 import { STONE_HEART_CAPTAIN } from '../content/stone-heart.ts';
 import type { UiContext } from './context.ts';
@@ -8,6 +8,7 @@ const fresh = () => ({
   started: false,
   phase: 'waves',
   interior: 'entry',
+  eliteWarning: false,
   elite: false,
   fury: false,
   capture: 'idle',
@@ -59,7 +60,13 @@ export function createAnnouncer(ctx: UiContext) {
             announce(STONE_HEART_CAPTAIN, 'Esquiva el barrido y el golpe al suelo', 'danger');
             break;
           case 'signal':
-            announce('Salón recuperado', 'Enciende la almenara junto al muro del fondo', 'gain');
+            announce(
+              'Salón recuperado',
+              run.stoneHeart.shrineAvailable
+                ? 'Almenara al fondo · el santuario al oeste ya puede consagrarse'
+                : 'Enciende la almenara junto al muro del fondo',
+              'gain',
+            );
             break;
           case 'complete':
             announce('Almenara encendida', 'La expedición ha recuperado el recinto', 'gain');
@@ -68,15 +75,37 @@ export function createAnnouncer(ctx: UiContext) {
       }
       return;
     }
+    if (run.coreBearerWarning && !announced.eliteWarning) {
+      announced.eliteWarning = true;
+      announce(
+        `${ENEMIES.elite.name} en ${run.coreBearerWarning} s`,
+        run.progression.needsCore ? `${PORTADOR_TACTIC} · deja un núcleo` : PORTADOR_TACTIC,
+        'danger',
+      );
+    }
     if (run.eliteSpawned && !announced.elite) {
       announced.elite = true;
-      announce(ENEMIES.elite.name, 'Derrótalo y recoge su núcleo', 'danger');
+      announce(
+        ENEMIES.elite.name,
+        run.progression.needsCore ? 'Derrótalo y recoge su núcleo' : PORTADOR_TACTIC,
+        'danger',
+      );
     }
     if (run.phase !== announced.phase) {
       announced.phase = run.phase;
       if (run.phase === 'elite-gate') announce('Último obstáculo', run.objective, 'danger');
-      else if (run.phase === 'arrival') announce('El Castellano se aproxima', 'Las hordas se retiran', 'danger');
-      else if (run.phase === 'boss') announce(ENEMIES.boss.name, 'Duelo en el territorio', 'danger');
+      else if (run.phase === 'arrival')
+        announce(
+          'El Castellano se aproxima',
+          run.bossEntry === 'gate' ? 'Se manifiesta ante el rastrillo' : 'Las hordas se retiran',
+          'danger',
+        );
+      else if (run.phase === 'boss')
+        announce(
+          ENEMIES.boss.name,
+          run.bossEntry === 'gate' ? 'Duelo ante la fortaleza' : 'Duelo en el territorio',
+          'danger',
+        );
     }
     const boss = run.boss;
     if (!announced.fury && boss && !boss.dead && boss.hp <= boss.maxHp * BOSS_FURY.healthFraction) {
@@ -86,18 +115,30 @@ export function createAnnouncer(ctx: UiContext) {
     if (run.capture.state !== announced.capture) {
       announced.capture = run.capture.state;
       if (run.capture.state === 'warning')
-        announce('Captura inminente', `Resiste ${CAPTURE.duration} s dentro del círculo`);
-      else if (run.capture.state === 'completed') announce('Puesto asegurado', `+${CAPTURE.reward} monedas`, 'gain');
+        announce('Captura inminente', `Resiste ${run.capture.profile.duration} s dentro del círculo`);
+      else if (run.capture.state === 'completed')
+        announce('Puesto asegurado', `+${run.capture.profile.reward} monedas`, 'gain');
     }
     const incursion = run.incursion;
     if (incursion && incursion.at !== announced.incursionAt) {
       announced.incursionAt = incursion.at;
-      announce(incursion.title, incursion.warning, 'danger');
+      announce(
+        incursion.title,
+        incursion.kind === 'hunt' && !run.progression.needsCore ? incursion.active : incursion.warning,
+        'danger',
+      );
     }
   }
 
   return {
     check,
+    priestUnlocked(saved: boolean) {
+      announce(
+        'Sacerdote desbloqueado',
+        saved ? 'Disponible al preparar otra expedición' : 'Disponible durante esta visita',
+        'gain',
+      );
+    },
     reset() {
       announced = fresh();
     },

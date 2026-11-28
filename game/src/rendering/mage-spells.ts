@@ -50,7 +50,8 @@ export function createMageSpellView(scene: THREE.Scene) {
   return {
     update(combat: Combat, alpha: number) {
       const active = new Set<number>();
-      for (const p of combat.definition.id === 'mage' ? (combat.heroKit.state.projectiles ?? []) : []) {
+      const caster = combat.definition.id === 'mage' || combat.definition.id === 'priest';
+      for (const p of caster ? (combat.heroKit.state.projectiles ?? []) : []) {
         if ((p.delay ?? 0) > 0) continue;
         active.add(p.id);
         let bolt = bolts.get(p.id);
@@ -101,7 +102,7 @@ export function createMageSpellView(scene: THREE.Scene) {
           root.remove(bolt);
           bolts.delete(id);
         }
-      const area = combat.definition.id === 'mage' ? combat.heroKit.state.area : undefined;
+      const area = caster ? combat.heroKit.state.area : undefined;
       for (const [i, { ring, inner, vortex }] of markers.entries()) {
         const footprint = area?.fractures?.[i];
         const center = area?.fractures ? footprint : i === 0 ? area?.center : undefined;

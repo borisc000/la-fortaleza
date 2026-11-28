@@ -3,19 +3,21 @@ import * as THREE from 'three';
 import { loadWarriorAsset } from './rendering/warrior-asset.ts';
 import { loadArcherAsset } from './rendering/archer.ts';
 import { loadMageAsset } from './rendering/mage-asset.ts';
-import { loadAssets } from './rendering/assets.ts';
+import { MATERIAL_FILE_COUNT, loadAssets } from './rendering/assets.ts';
 import { createWorld } from './rendering/world.ts';
 import { createStoneHeartWorld } from './rendering/stone-heart-world.ts';
 import { createExpeditionViews } from './rendering/expedition-views.ts';
 import { ThirdPersonCamera } from './rendering/camera.ts';
 import { bindControls } from './input/controls.ts';
 import { PreviewState } from './app/state.ts';
+import { CampaignProfile } from './app/profile.ts';
 import { DamageTally } from './app/damage-tally.ts';
 import { GameAudio, AudioFeedback } from './audio/game-audio.ts';
 import { SIMULATION_STEP, PLAY_AREA } from './content/config.ts';
 import { EXPEDITION } from './content/expedition.ts';
 import type { ExpeditionId } from './content/expedition.ts';
-import { STONE_HEART_BOUNDS, STONE_HEART_LAYOUT } from './content/stone-heart.ts';
+import { regionAt } from './content/map.ts';
+import { STONE_HEART_BOUNDS, STONE_HEART_LAYOUT, stoneHeartRegion } from './content/stone-heart.ts';
 import { classDefinition } from './content/classes.ts';
 import type { ClassId } from './content/class-definition.ts';
 import type { Element } from './content/elements.ts';
@@ -41,14 +43,14 @@ const EXPEDITION_OVERLAYS: Partial<Record<PreviewState['phase'], string>> = {
 
 const sound = new GameAudio();
 const state = new PreviewState();
+const profile = new CampaignProfile();
 const canvas = element<HTMLCanvasElement>('world');
 const events = new AbortController();
 const portrait = matchMedia('(orientation: portrait) and (max-width: 800px)');
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const campaign = bindCampaign(state, portrait, events.signal);
+const campaign = bindCampaign(state, portrait, events.signal, profile);
 const confirmExpedition = bindInterfaceDialogs(events.signal);
 const settingsHooks = { qualityChanged: () => {}, distanceChanged: (_distance: number) => {} };
-const settings = bindSettings(sound, events.signal, settingsHooks);
+const { settings, reducedEffects } = bindSettings(sound, events.signal, settingsHooks);
 bindInterfaceSounds(sound, events.signal);
 campaign.sync();
 let disposed = false,
@@ -93,13 +95,32 @@ async function boot() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const start = performance.now();
   disposeScene = () => renderer.dispose();
-  const assets = await loadAssets(renderer.capabilities.getMaxAnisotropy(), done => {
-    element<HTMLProgressElement>('load-progress').value = done;
+  const failDuringLoad = (event: Event) => {
+    event.preventDefault();
+    showError('Se perdió la conexión gráfica durante la carga. Vuelve a cargar la página.');
+  };
+  canvas.addEventListener('webglcontextlost', failDuringLoad, { signal: events.signal, once: true });
+  const models = [
+    ['Mago y Sacerdote', loadMageAsset],
+    ['Arquero', loadArcherAsset],
+    ['Guerrero', loadWarriorAsset],
+  ] as const;
+  const progress = element<HTMLProgressElement>('load-progress');
+  progress.max = MATERIAL_FILE_COUNT + models.length;
+  function loadedResource() {
+    if (disposed || state.phase !== 'loading') return;
+    progress.value++;
     element('load-message').textContent =
-      done < 13 ? `Cargando materiales · ${done} de 13` : 'Preparando personajes y escenario…';
-  });
-  await Promise.all([loadMageAsset(), loadArcherAsset(), loadWarriorAsset()]);
-  if (disposed) {
+      progress.value < progress.max
+        ? `Cargando materiales y personajes · ${progress.value} de ${progress.max}`
+        : 'Preparando el escenario…';
+  }
+  const [assets, modelResults] = await Promise.all([
+    loadAssets(renderer.capabilities.getMaxAnisotropy(), loadedResource),
+    Promise.allSettled(models.map(([, load]) => load().finally(loadedResource))),
+  ]);
+  canvas.removeEventListener('webglcontextlost', failDuringLoad);
+  if (disposed || state.phase === 'error') {
     assets.dispose();
     renderer.dispose();
     return;
@@ -124,10 +145,11 @@ async function boot() {
   const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   let run = new Run(PLAY_AREA, world.movementSolids, newSeed(), selectedClass),
     combat = run.combat;
+  let lastVisited = '';
   let audioFeedback = new AudioFeedback(definition.stats.hp),
     tally = new DamageTally();
 
-  let views = createExpeditionViews(world.scene, definition);
+  let views = createExpeditionViews(world.scene, definition, selectedExpedition);
 
   // Camera, hero body and frame loop bookkeeping.
   const camera = new ThirdPersonCamera();
@@ -180,14 +202,15 @@ async function boot() {
     body,
     camera,
     state,
-    quiet: () => calm.matches || settings.reducedEffects,
+    quiet: reducedEffects,
     bearingTo: target => angleDelta(camera.yaw, Math.atan2(body.x - target.x, body.z - target.z)),
   };
+  let choiceFocusBeforeRotation: HTMLElement | undefined;
   const hud = createHud(ctx, cue => sound.cue(cue));
   const levelUp = createLevelUpScreen(ctx, {
-    chosen: () => {
+    chosen: awakening => {
       audioFeedback.update(run, [], () => {});
-      sound.cue('upgrade', true);
+      sound.cue(awakening ? 'mastery' : 'upgrade', true);
     },
     redraw: () => render(0),
   });
@@ -211,8 +234,17 @@ async function boot() {
     const needsRotation = inExpedition && portrait.matches;
     const activeOverlay = needsRotation ? 'portrait' : EXPEDITION_OVERLAYS[phase];
     const newlyShown = activeOverlay && element(activeOverlay).hidden;
+    const previousFocus = document.activeElement;
+    if (
+      newlyShown &&
+      needsRotation &&
+      previousFocus instanceof HTMLElement &&
+      previousFocus.closest('#level-up, #shop')
+    )
+      choiceFocusBeforeRotation = previousFocus;
     element('app').dataset.phase = phase;
     canvas.inert = !state.active;
+    sound.setSoundscape(run.expeditionId, run.capture.pressure || run.phase === 'arrival' || run.phase === 'boss');
     sound.setPlaying(state.active);
     if (!state.active) {
       frames = [];
@@ -233,6 +265,10 @@ async function boot() {
     if (newlyShown && activeOverlay === 'paused') element('resume').focus({ preventScroll: true });
     if (newlyShown && activeOverlay === 'results') element('result-title').focus({ preventScroll: true });
     if (newlyShown && activeOverlay === 'portrait') element('portrait-title').focus({ preventScroll: true });
+    if (!needsRotation && choiceFocusBeforeRotation) {
+      if (newlyShown && element(activeOverlay).contains(choiceFocusBeforeRotation)) choiceFocusBeforeRotation.focus();
+      choiceFocusBeforeRotation = undefined;
+    }
   }
 
   /** Stops the loop and freezes interpolation so a menu can open over a still frame. */
@@ -322,7 +358,14 @@ async function boot() {
   function render(dt: number) {
     if ('setMission' in world && run.stoneHeart) {
       const mission = run.stoneHeart;
-      world.setMission(mission.gateOpen, mission.phase === 'signal', mission.phase === 'complete', time);
+      world.setMission(
+        mission.gateOpen,
+        mission.phase === 'signal',
+        mission.phase === 'complete',
+        time,
+        mission.shrineAvailable,
+        mission.shrineConsecrated,
+      );
     }
     const alpha = Math.min(1, accumulator / SIMULATION_STEP);
     world.hero.root.position.set(
@@ -337,9 +380,13 @@ async function boot() {
     visibleFrustum.setFromProjectionMatrix(
       viewMatrix.multiplyMatrices(camera.camera.projectionMatrix, camera.camera.matrixWorldInverse),
     );
-    const feedback = views.combat.update(combat, world.hero.root.position, camera.camera, alpha, dt);
+    const reducedMotion = ctx.quiet();
+    const feedback = views.combat.update(combat, world.hero.root.position, camera.camera, alpha, dt, reducedMotion);
     views.essence.update(run.progression.drops, combat.time);
-    views.elements.update(combat, world.hero.root.position, alpha, dt);
+    views.elements.update(combat, world.hero.root.position, alpha, dt, {
+      heading: world.hero.root.rotation.y,
+      reducedMotion,
+    });
     views.arsenal.update(combat);
     views.ranged.update(combat);
     views.projectiles.update(combat.projectiles.items, alpha);
@@ -347,9 +394,10 @@ async function boot() {
     views.archerArrows.update(combat, alpha);
     views.exploration.update(run.exploration.objects, run.exploration.focus(body)?.id, combat.time, run.capture);
     playCombatPose(world.hero, combat, feedback.heroFlash);
-    element('damage-flash').style.opacity = String(feedback.damageFlash * (settings.reducedEffects ? 0.2 : 0.65));
+    element('damage-flash').style.opacity = String(feedback.damageFlash * (reducedMotion ? 0.12 : 0.46));
     world.hero.fade(THREE.MathUtils.clamp((camera.distance - 0.6) / 0.85, 0.08, 1));
-    world.update(time);
+    if ('setMission' in world) world.update(time, camera.camera, combat.enemies);
+    else world.update(time, run.phase === 'arrival' && run.bossEntry === 'gate');
     renderer.render(world.scene, camera.camera);
     frame++;
     if (hud.due(dt)) {
@@ -404,9 +452,23 @@ async function boot() {
     Object.assign(previousBody, body);
     for (const enemy of combat.enemies) enemy.previous = { x: enemy.x, z: enemy.z };
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    saveVisit();
+    const recorded = profile.recordResult(run);
     renderResults(ctx, tally);
+    element('result-saved').textContent = recorded
+      ? profile.storageStatus === 'available'
+        ? 'Expedición registrada en el refugio.'
+        : 'Resultado disponible en el refugio durante esta visita.'
+      : '';
     sync();
     sound.cue(combat.status === 'victory' ? 'victory' : 'defeat', true);
+  }
+
+  function saveVisit() {
+    const place = run.stoneHeart ? stoneHeartRegion(body) : regionAt(body);
+    if (place === lastVisited) return;
+    lastVisited = place;
+    profile.discover(run.expeditionId, place);
   }
 
   /** Samples frame intervals once per second for the diagnostics panel. */
@@ -460,6 +522,8 @@ async function boot() {
       );
       const interactionId = controls.consumeInteraction() ? run.focus(body)?.id : undefined;
       const combatEvents = run.step(SIMULATION_STEP, body, isVisible, interactionId);
+      if (interactionId === 'shrine' && profile.recordShrine(run))
+        hud.priestUnlocked(profile.storageStatus === 'available');
       views.combat.events(combatEvents, combat.time);
       views.elements.events(combatEvents);
       tally.add(combatEvents);
@@ -468,7 +532,8 @@ async function boot() {
           const attacker = combat.enemies.find(enemy => enemy.attack?.id === event.attackId);
           if (attacker) hud.showHitDirection(attacker);
         }
-      audioFeedback.update(run, combatEvents, cue => sound.cue(cue));
+      sound.setSoundscape(run.expeditionId, run.capture.pressure || run.phase === 'arrival' || run.phase === 'boss');
+      audioFeedback.update(run, combatEvents, cue => sound.cue(cue), body);
       accumulator = Math.max(0, accumulator - SIMULATION_STEP);
       if (combat.status !== 'running') {
         finishEncounter();
@@ -483,6 +548,7 @@ async function boot() {
         break;
       }
     }
+    saveVisit();
     render(state.active ? dt : 0);
     sampleFrame(raw);
     if (state.active) raf = requestAnimationFrame(tick);
@@ -549,8 +615,10 @@ async function boot() {
       selectedClass,
       selectedElement,
       interior ? STONE_HEART_LAYOUT : EXPEDITION,
+      profile.hasUnlock('priest'),
     );
     combat = run.combat;
+    lastVisited = '';
     element('upgrade-options').replaceChildren();
     element('shop-offers').replaceChildren();
     element('shop-message').textContent = '';
@@ -572,11 +640,12 @@ async function boot() {
     resetExpedition();
     resume();
   }
-  function leaveExpedition(screen: 'welcome' | 'home') {
+  function leaveExpedition(screen: 'welcome' | 'home' | 'refuge', expedition?: ExpeditionId) {
     if (state.phase !== 'results' && state.phase !== 'paused') return;
     state.restart();
     sync();
-    campaign.show(screen);
+    if (expedition) campaign.prepare(expedition);
+    else campaign.show(screen);
   }
   function enterExpedition() {
     if (state.phase !== 'ready' || portrait.matches) return;
@@ -587,7 +656,7 @@ async function boot() {
         expedition === 'stone-heart'
           ? createStoneHeartWorld(assets, nextDefinition)
           : createWorld(assets, nextDefinition);
-      const nextViews = createExpeditionViews(nextWorld.scene, nextDefinition);
+      const nextViews = createExpeditionViews(nextWorld.scene, nextDefinition, expedition);
       views.dispose();
       world.dispose();
       world = nextWorld;
@@ -629,8 +698,12 @@ async function boot() {
   on('restart-paused', () => confirmExpedition('¿Reiniciar la expedición?', 'Reiniciar', restartEncounter));
   on('select-paused', () => confirmExpedition('¿Cambiar de clase?', 'Elegir clase', () => leaveExpedition('welcome')));
   on('home-paused', () => confirmExpedition('¿Volver al inicio?', 'Volver al inicio', () => leaveExpedition('home')));
+  on('next-expedition', () => {
+    if (state.phase === 'results' && run.expeditionId === 'exterior' && combat.status === 'victory')
+      leaveExpedition('welcome', 'stone-heart');
+  });
   on('select-results', () => leaveExpedition('welcome'));
-  on('home-results', () => leaveExpedition('home'));
+  on('home-results', () => leaveExpedition('refuge'));
   document.addEventListener(
     'keydown',
     event => {
@@ -700,10 +773,16 @@ async function boot() {
   sync();
   setArrival();
   resize();
-  if (assets.failures.length)
-    notice(
-      `No se cargaron ${assets.failures.length} recursos. La vista usa materiales básicos donde fue necesario. Recarga la página para reintentar.`,
-    );
+  const fallbackModels = models.filter((_, index) => modelResults[index].status === 'rejected');
+  const fallbackStatus = element('resource-status');
+  const fallbackAssets = assets.failures.length;
+  const missing = [
+    ...(fallbackAssets ? [`${fallbackAssets} ${fallbackAssets === 1 ? 'archivo' : 'archivos'} del escenario`] : []),
+    ...fallbackModels.map(([name]) => name),
+  ];
+  fallbackStatus.hidden = missing.length === 0;
+  if (missing.length)
+    fallbackStatus.textContent = `Se usan recursos de respaldo para ${missing.join(', ')}. Puedes jugar y recargar después para reintentar.`;
   disposeScene = () => {
     cancelAnimationFrame(raf);
     observer.disconnect();

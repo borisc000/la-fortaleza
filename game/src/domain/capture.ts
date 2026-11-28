@@ -1,17 +1,20 @@
-import { CAPTURE } from '../content/activities.ts';
+import { captureProfile } from '../content/activities.ts';
 import type { WorldObject } from './exploration.ts';
 import type { Point, Solid } from './movement.ts';
 import { clearPath } from './navigation.ts';
 
 export class Capture {
   readonly point?: WorldObject;
+  readonly profile: ReturnType<typeof captureProfile>;
   state: 'idle' | 'warning' | 'active' | 'completed' | 'closed' = 'idle';
   progress = 0;
-  warningRemaining: number = CAPTURE.warning;
+  warningRemaining: number;
   inside = false;
   private solids: readonly Solid[];
   constructor(point: WorldObject | undefined, solids: readonly Solid[]) {
     this.point = point;
+    this.profile = captureProfile(point?.captureVariant);
+    this.warningRemaining = this.profile.warning;
     this.solids = solids;
   }
   get pressure() {
@@ -26,7 +29,7 @@ export class Capture {
       return 'closed';
     }
     this.inside =
-      Math.hypot(hero.x - this.point.x, hero.z - this.point.z) <= CAPTURE.radius &&
+      Math.hypot(hero.x - this.point.x, hero.z - this.point.z) <= this.profile.radius &&
       clearPath(hero, this.point, this.solids, 0.04);
     if (!this.inside) return;
     this.point.discovered = true;
@@ -38,9 +41,9 @@ export class Capture {
       if (this.warningRemaining > 1e-8) return;
       this.state = 'active';
     }
-    this.progress = Math.min(CAPTURE.duration, this.progress + dt);
-    if (this.progress + 1e-8 >= CAPTURE.duration) {
-      this.progress = CAPTURE.duration;
+    this.progress = Math.min(this.profile.duration, this.progress + dt);
+    if (this.progress + 1e-8 >= this.profile.duration) {
+      this.progress = this.profile.duration;
       this.state = 'completed';
       this.point.status = 'used';
       return 'completed';

@@ -218,7 +218,8 @@ test('actual map placements are reproducible, separated and reachable with playe
       const exploration = new Exploration(PLAY_AREA, world.movementSolids, seed);
       assert.equal(exploration.objects.filter(o => o.kind === 'chest').length, 10);
       assert.equal(exploration.objects.filter(o => o.kind === 'fountain').length, 5);
-      assert.equal(exploration.objects.length, 33);
+      assert.equal(exploration.objects.length, 34);
+      assert.equal(exploration.objects.filter(o => o.kind === 'altar').length, 1);
       assert.equal(exploration.objects.filter(o => o.kind === 'shop').length, 1);
       assert.equal(exploration.objects.filter(o => o.kind === 'capture').length, 1);
       for (const o of exploration.objects) {

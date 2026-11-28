@@ -2,6 +2,22 @@ import type { RelicId } from './relics.ts';
 import type { UpgradeId } from './progression.ts';
 
 export const CAPTURE = { radius: 6, warning: 3, duration: 25, reward: 25, interval: 6, reinforcements: 3 } as const;
+export type CaptureVariant = 'watch';
+const ABBEY_POST = { name: 'Puesto de la fortaleza', risk: 'Refuerzos regulares', ...CAPTURE } as const;
+const WATCH_POST = {
+  name: 'Puesto de la atalaya',
+  risk: 'Refuerzos frecuentes',
+  radius: 6,
+  warning: 3,
+  duration: 33,
+  reward: 34,
+  interval: 4,
+  reinforcements: 4,
+} as const;
+export function captureProfile(variant?: CaptureVariant) {
+  return variant === 'watch' ? WATCH_POST : ABBEY_POST;
+}
+export const ALTAR = { name: 'Altar de los Sellos', salvage: 10 } as const;
 export type OfferId = 'heal' | 'damage' | 'vitality' | 'speed' | RelicId;
 export type ShopOffer = {
   id: OfferId;

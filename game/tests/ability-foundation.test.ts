@@ -5,10 +5,11 @@ import { AbilityBook } from '../src/domain/ability-book.ts';
 import { AbilityClock } from '../src/domain/ability-clock.ts';
 import { AbilityOffers } from '../src/domain/ability-offers.ts';
 import type { OfferCandidate } from '../src/domain/ability-offers.ts';
+import { STARTING_CLASSES } from '../src/content/ability-schema.ts';
 
-test('each class has eight skills, one independent basic, immutable catalog and four slots', () => {
-  assert.equal(new Set(ABILITY_CATALOG.map(d => d.id)).size, 27);
-  for (const classId of ['warrior', 'mage', 'archer'] as const) {
+test('the starting classes have eight skills, one independent basic, immutable catalog and four slots', () => {
+  assert.equal(new Set(ABILITY_CATALOG.map(d => d.id)).size, ABILITY_CATALOG.length);
+  for (const classId of STARTING_CLASSES) {
     const book = new AbilityBook(classId);
     assert.equal(ABILITY_CATALOG.filter(d => d.classId === classId && d.kind === 'skill').length, 8);
     assert.equal(book.snapshot.length, 2);
@@ -24,7 +25,7 @@ test('each class has eight skills, one independent basic, immutable catalog and 
   }
 });
 
-test('all 27 attacks reach level ten through two distinct legal paths with seven branch points', () => {
+test('all catalog attacks reach level ten through two distinct legal paths with seven branch points', () => {
   for (const definition of ABILITY_CATALOG)
     for (const alternative of [0, 1] as const) {
       const book = new AbilityBook(definition.classId);

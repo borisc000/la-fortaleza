@@ -9,7 +9,7 @@ import type { Point, Solid } from './movement.ts';
 import { clearPath } from './navigation.ts';
 import type { ClassDefinition } from '../content/class-definition.ts';
 import { WARRIOR } from '../content/classes/warrior.ts';
-import { classAffinity } from '../content/class-definition.ts';
+import { classAffinity, requiresInitialAffinity } from '../content/class-definition.ts';
 import { ELEMENTS, isElement } from '../content/elements.ts';
 import type { Element } from '../content/elements.ts';
 
@@ -57,11 +57,11 @@ export class Progression {
   readonly development?: AbilityDevelopment;
   constructor(definition: ClassDefinition = WARRIOR, initialElement?: Element, modern = false, seed = 1) {
     this.definition = definition;
-    if (modern && ['warrior', 'mage', 'archer'].includes(definition.id))
-      this.development = new AbilityDevelopment(seed, definition.id as 'warrior' | 'mage' | 'archer');
-    if (definition.id === 'mage') {
+    if ((modern || definition.id === 'priest') && definition.id !== 'armored')
+      this.development = new AbilityDevelopment(seed, definition.id);
+    if (requiresInitialAffinity(definition.id)) {
       if (!initialElement || !isElement(initialElement) || !definition.affinities[initialElement])
-        throw new Error('El Mago requiere una afinidad válida antes de comenzar.');
+        throw new Error(`El ${definition.name} requiere una afinidad válida antes de comenzar.`);
       this.element = initialElement;
       this.affinityRank = 1;
     }
@@ -73,11 +73,13 @@ export class Progression {
     return this.development ? 15 : 20;
   }
   upgradeDescription(id: UpgradeId) {
+    if (id === 'speed') {
+      const cap = String(this.definition.movement.maxSpeed).replace('.', ',');
+      return this.development ? `+0,3 m/s, hasta ${cap} m/s` : `+0,5 m/s al caminar, hasta un máximo de ${cap} m/s.`;
+    }
     if (this.development) return GENERAL_STATS[id][1];
     if (id === 'damage')
       return `+10 % de daño base a ${this.definition.weapon.name.toLowerCase()} y ${this.definition.skill.name}.`;
-    if (id === 'speed')
-      return `+0,5 m/s al caminar, hasta un máximo de ${String(this.definition.movement.maxSpeed).replace('.', ',')} m/s.`;
     return UPGRADES[id].description;
   }
   level = 1;
@@ -110,13 +112,11 @@ export class Progression {
     this.equippedRelics.push(id);
     return true;
   }
-  offerRelics(key: string, source: string, seed: number, coins: number) {
+  offerRelics(key: string, source: string, seed: number, coins: number, pool: readonly RelicId[] = RELIC_IDS) {
     if (this.stopped || this.creditedRewards.has(key)) return false;
     this.creditedRewards.add(key);
-    const offset = (seed >>> 0) % RELIC_IDS.length;
-    const options = [...RELIC_IDS.slice(offset), ...RELIC_IDS.slice(0, offset)]
-      .filter(id => !this.relicReason(id))
-      .slice(0, 3);
+    const offset = pool.length ? (seed >>> 0) % pool.length : 0;
+    const options = [...pool.slice(offset), ...pool.slice(0, offset)].filter(id => !this.relicReason(id)).slice(0, 3);
     this.relicRewards.push({ id: ++this.sequence, source, options, coins });
     return true;
   }
@@ -126,6 +126,12 @@ export class Progression {
   core = false;
   mastery = false;
   private masteryChoice?: number;
+  get needsCore() {
+    return !this.stopped && !this.core && !this.mastery;
+  }
+  get masteryReady() {
+    return !this.stopped && this.element !== undefined && this.affinityRank === 3 && this.core && !this.mastery;
+  }
   private techniqueRanks: Partial<Record<TechniqueId, number>> = {};
   get techniques(): TechniqueRanks {
     return Object.freeze({ ...this.techniqueRanks });
@@ -147,12 +153,16 @@ export class Progression {
   private queue: Array<{ id: number; level: number }> = [];
   private credited = new Set<number>();
   private sequence = 0;
+  private renewals = 1;
   private stopped = false;
   get threshold() {
     return this.development ? hordeThreshold(this.level) : 4 + 2 * (this.level - 1);
   }
   get pending() {
     return this.queue.length + this.relicRewards.length + (this.masteryChoice === undefined ? 0 : 1);
+  }
+  get renewalsRemaining() {
+    return this.development && !this.stopped ? this.renewals : 0;
   }
   get loadout() {
     return {
@@ -166,14 +176,14 @@ export class Progression {
     };
   }
   grantCore() {
-    if (!this.stopped && !this.mastery) {
-      this.core = true;
-      this.checkMastery();
-    }
+    if (!this.needsCore) return;
+    this.core = true;
+    // Either elite can supply the same prerequisite. Other drops keep their essence value.
+    for (const drop of this.drops) if (drop.core) drop.core = false;
+    this.checkMastery();
   }
   private checkMastery() {
-    if (this.core && this.affinityRank === 3 && !this.mastery && this.masteryChoice === undefined)
-      this.masteryChoice = ++this.sequence;
+    if (this.masteryReady && this.masteryChoice === undefined) this.masteryChoice = ++this.sequence;
   }
   option(id: ChoiceOption) {
     if (id.startsWith('ability:') || id.startsWith('stat:'))
@@ -287,8 +297,9 @@ export class Progression {
     for (const event of events)
       if (event.type === 'death' && event.target > 0 && !this.credited.has(event.target)) {
         this.credited.add(event.target);
-        if ((event.reward ?? 1) > 0 || event.core)
-          this.drops.push({ id: event.target, x: event.x, z: event.z, value: event.reward ?? 1, core: event.core });
+        const core = event.core && this.needsCore;
+        if ((event.reward ?? 1) > 0 || core)
+          this.drops.push({ id: event.target, x: event.x, z: event.z, value: event.reward ?? 1, core });
       }
   }
   gain(amount: number) {
@@ -302,22 +313,24 @@ export class Progression {
     }
   }
   step(dt: number, hero: Point, solids: readonly Solid[]) {
-    if (this.stopped || dt <= 0) return;
+    if (this.stopped || dt <= 0 || !this.drops.length) return;
+    const attract = this.attractRadius,
+      absorb = this.absorbRadius;
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const drop = this.drops[i],
         dx = hero.x - drop.x,
         dz = hero.z - drop.z,
         distance = Math.hypot(dx, dz);
-      if (!clearPath(drop, hero, solids, 0.025)) continue;
-      if (distance <= this.absorbRadius) {
+      if (distance > attract || !clearPath(drop, hero, solids, 0.025)) continue;
+      if (distance <= absorb) {
         this.drops.splice(i, 1);
         this.gain(drop.value);
         if (drop.core) this.grantCore();
-      } else if (distance <= this.attractRadius) {
+      } else {
         const move = Math.min(distance, PROGRESSION.attractionSpeed * dt);
         drop.x += (dx / distance) * move;
         drop.z += (dz / distance) * move;
-        if (distance - move <= this.absorbRadius) {
+        if (distance - move <= absorb) {
           this.drops.splice(i, 1);
           this.gain(drop.value);
           if (drop.core) this.grantCore();
@@ -378,6 +391,20 @@ export class Progression {
     }
     return { ...next, kind: 'upgrade', options };
   }
+  private renewalDevelopment(choiceId: number) {
+    if (!this.renewalsRemaining) return;
+    const choice = this.choice();
+    if (choice?.kind === 'upgrade' && choice.id === choiceId && choice.options.length) return this.development;
+  }
+  canRenew(choiceId: number) {
+    return this.renewalDevelopment(choiceId)?.canRenew() ?? false;
+  }
+  renewChoice(choiceId: number): boolean {
+    if (!this.renewalDevelopment(choiceId)?.renew()) return false;
+    this.queue[0].id = ++this.sequence;
+    this.renewals--;
+    return true;
+  }
   choose(choiceId: number, upgradeId: ChoiceOption): boolean {
     const next = this.choice();
     if (!next || next.id !== choiceId || !next.options.includes(upgradeId)) return false;
@@ -412,6 +439,7 @@ export class Progression {
     }
     if (upgradeId === 'salvage' || isRelic(upgradeId)) return false;
     if (upgradeId === 'mastery') {
+      if (!this.masteryReady) return false;
       this.mastery = true;
       this.core = false;
       this.masteryChoice = undefined;

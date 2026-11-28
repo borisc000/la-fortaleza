@@ -9,6 +9,7 @@ import type { Body, Point } from '../../src/domain/movement.ts';
 import { Navigation, clearPath } from '../../src/domain/navigation.ts';
 import type { ChoiceOption } from '../../src/domain/progression.ts';
 import type { Run } from '../../src/domain/run.ts';
+import { STONE_HEART_SHRINE } from '../../src/content/stone-heart.ts';
 
 function gap(a: Point, b: Point) {
   return Math.hypot(a.x - b.x, a.z - b.z);
@@ -24,7 +25,7 @@ export function stoneHeartChoice(options: readonly ChoiceOption[]) {
 }
 
 /** Drives the ordinary movement, automatic combat and contextual interactions at normal health. */
-export function createStoneHeartPilot(run: Run, armory: boolean) {
+export function createStoneHeartPilot(run: Run, armory: boolean, visitShrine = false) {
   const mission = run.stoneHeart!;
   const nav = new Navigation(run.bounds, STONE_HEART_SOLIDS, run.definition.movement.radius);
   let waypoint: Point | undefined;
@@ -77,8 +78,11 @@ export function createStoneHeartPilot(run: Run, armory: boolean) {
     let target: Point | undefined;
     if (phase === 'entry') target = STONE_HEART_COURT;
     else if (phase === 'passage') target = chest || heal || STONE_HEART_ARCH;
-    else if (phase === 'signal') target = STONE_HEART_BEACON;
-    else if (phase !== 'complete') target = now < retreatUntil ? retreatGoal : (heal ?? loot ?? enemy);
+    else if (phase === 'signal') {
+      if (visitShrine && mission.shrineAvailable) target = STONE_HEART_SHRINE;
+      else if (mission.shrineClaimed && hero.x < -9 && hero.z > -38.8) target = { x: -10, z: -39 };
+      else target = STONE_HEART_BEACON;
+    } else if (phase !== 'complete') target = now < retreatUntil ? retreatGoal : (heal ?? loot ?? enemy);
 
     if (target && (target !== previousTarget || now >= refreshAt)) {
       nav.update(target);
@@ -88,7 +92,11 @@ export function createStoneHeartPilot(run: Run, armory: boolean) {
     previousTarget = target;
     const focus = run.focus(hero);
     const interaction =
-      focus?.kind === 'beacon' || (focus?.kind === 'chest' && focus.status === 'available') ? focus.id : undefined;
+      focus?.kind === 'beacon' ||
+      (focus?.kind === 'shrine' && visitShrine) ||
+      (focus?.kind === 'chest' && focus.status === 'available')
+        ? focus.id
+        : undefined;
     const range = run.definition.id === 'warrior' ? 1.48 : 5.9;
     if (
       interaction ||

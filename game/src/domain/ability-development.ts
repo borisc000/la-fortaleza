@@ -1,5 +1,4 @@
 import { abilityData, abilityParameters } from '../content/ranged-abilities.ts';
-import type { PlayableClass } from '../content/ability-schema.ts';
 import { AbilityBook, operationKey } from './ability-book.ts';
 import type { AbilityOperation } from './ability-book.ts';
 import { AbilityOffers } from './ability-offers.ts';
@@ -10,6 +9,7 @@ import type { Progression, ChoiceOption } from './progression.ts';
 import { ELEMENTS } from '../content/elements.ts';
 import type { Element } from '../content/elements.ts';
 import { hasRelic } from '../content/relics.ts';
+import { ABILITY_CATALOG, type PlayableClass } from '../content/ability-schema.ts';
 
 export type DevelopmentOption = `ability:${string}` | `stat:${GeneralStat}`;
 export class AbilityDevelopment {
@@ -18,6 +18,7 @@ export class AbilityDevelopment {
   private extra: Partial<Record<GeneralStat, number>> = {};
   private revision = 0;
   private operations = new Map<string, AbilityOperation>();
+  private candidates: readonly OfferCandidate[] = [];
   constructor(seed: number, classId: PlayableClass = 'warrior') {
     this.offers = new AbilityOffers(seed);
     this.book = new AbilityBook(classId);
@@ -84,9 +85,17 @@ export class AbilityDevelopment {
         if (p.secondaryRank < 3) candidates.push({ key: 'secondary-affinity', category: 'affinity' });
       } else
         for (const e of Object.keys(ELEMENTS) as Element[])
-          if (e !== p.element) candidates.push({ key: `secondary_${e}`, category: 'affinity' });
+          if (e !== p.element && p.definition.affinities[e])
+            candidates.push({ key: `secondary_${e}`, category: 'affinity' });
     }
+    this.candidates = candidates;
     return (this.offers.open(this.revision, candidates)?.cards.map(c => c.key) ?? []) as ChoiceOption[];
+  }
+  canRenew() {
+    return this.offers.canRenew(this.revision, this.candidates);
+  }
+  renew() {
+    return this.offers.renew(this.revision, this.candidates);
   }
   apply(id: ChoiceOption, p: Progression): boolean {
     if (id.startsWith('ability:')) {
@@ -140,7 +149,7 @@ export class AbilityDevelopment {
                 ? d.b
                 : branch === 'specialization'
                   ? d.c
-                  : ['warrior:sword', 'mage:orb', 'archer:arrow'].includes(op.id)
+                  : ABILITY_CATALOG.some(d => d.id === op.id && d.kind === 'basic')
                     ? '−6 % de intervalo del básico'
                     : '−8 % de recarga de esta habilidad';
     return {

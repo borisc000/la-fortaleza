@@ -11,7 +11,7 @@ import { RangedArsenal } from '../domain/classes/ranged-arsenal.ts';
 /** Keep model-specific animation out of world construction. */
 export function createHeroView(definition: ClassDefinition) {
   if (definition.id === 'warrior') return createWarrior(definition.basic);
-  if (definition.id === 'mage') return createMage();
+  if (definition.id === 'mage' || definition.id === 'priest') return createMage(definition.id === 'priest');
   if (definition.id === 'archer') return createArcher();
   throw new Error(`Falta la representación de la clase: ${definition.id}`);
 }

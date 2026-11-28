@@ -212,8 +212,10 @@ export function campaignTest(classId: 'warrior' | 'mage' | 'archer', optional: b
       assert.deepEqual([...kinds].filter(kind => kind !== 'hunter').sort(), [
         'archer',
         'boss',
+        'caster',
         'charger',
         'elite',
+        'protector',
         'soldier',
         'thrall',
       ]);

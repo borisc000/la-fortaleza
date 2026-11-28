@@ -30,6 +30,48 @@ export const SECTOR_SURFACES: Record<(typeof SECTORS)[number]['id'], SurfaceChar
   E: { wet: 0.55, green: 0.12, light: -0.04, ruts: 0.6 },
 };
 
+type PlantCover = { density: number; height: number; colors: readonly [number, number] };
+type VegetationCharacter = {
+  grass: PlantCover;
+  brush: PlantCover;
+  canopy: 'pine' | 'narrow' | 'broadleaf' | 'bare';
+};
+
+export const SECTOR_VEGETATION: Record<(typeof SECTORS)[number]['id'], VegetationCharacter> = {
+  // Lower growth by the fortress, dry meadows by the caravans, and reed beds in the wet fields.
+  F: {
+    grass: { density: 0.41, height: 0.29, colors: [0x81784b, 0x646c3c] },
+    brush: { density: 0.16, height: 0.37, colors: [0x626443, 0x485134] },
+    canopy: 'bare',
+  },
+  A: {
+    grass: { density: 0.84, height: 0.47, colors: [0x9b8a53, 0x657343] },
+    brush: { density: 0.29, height: 0.56, colors: [0x77734a, 0x52623b] },
+    canopy: 'narrow',
+  },
+  B: {
+    grass: { density: 0.53, height: 0.64, colors: [0x80754b, 0x676941] },
+    brush: { density: 0.25, height: 0.47, colors: [0x716949, 0x535a40] },
+    canopy: 'bare',
+  },
+  // Mossy hedges around the abbey, deeper greens under the pines, broken ground at the siege camps.
+  C: {
+    grass: { density: 0.83, height: 0.34, colors: [0x7a7947, 0x536b3c] },
+    brush: { density: 0.63, height: 0.63, colors: [0x666e42, 0x425936] },
+    canopy: 'broadleaf',
+  },
+  D: {
+    grass: { density: 0.89, height: 0.42, colors: [0x6c7649, 0x3e5c3d] },
+    brush: { density: 0.77, height: 0.66, colors: [0x5b6945, 0x3a5439] },
+    canopy: 'pine',
+  },
+  E: {
+    grass: { density: 0.44, height: 0.37, colors: [0x827249, 0x646b43] },
+    brush: { density: 0.25, height: 0.42, colors: [0x6d6647, 0x4c5342] },
+    canopy: 'bare',
+  },
+};
+
 export function sectorAt(point: Point) {
   return (
     SECTORS.find(s => point.x >= s.minX && point.x <= s.maxX && point.z >= s.minZ && point.z <= s.maxZ) ?? SECTORS[0]

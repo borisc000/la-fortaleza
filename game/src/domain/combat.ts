@@ -17,7 +17,17 @@ import type { Body, Bounds, Point, Solid } from './movement.ts';
 import { Navigation } from './navigation.ts';
 import { ELEMENT_RULES as R, splitDirectDamage } from '../content/elements.ts';
 import type { ElementalLoadout } from '../content/elements.ts';
-import { ENEMIES, actionStats, BOSS_FURY, BOSS_ROTATION, isGroundAttack } from '../content/enemies.ts';
+import {
+  ENEMIES,
+  actionStats,
+  BOSS_FURY,
+  BOSS_ROTATION,
+  CASTER_BLIGHT,
+  PROTECTOR_WARD,
+  bearsMasteryCore,
+  isGroundAttack,
+  isNormalEnemy,
+} from '../content/enemies.ts';
 import type { EnemyKind, EnemyAction } from '../content/enemies.ts';
 import { Projectiles, segmentDistance } from './projectiles.ts';
 
@@ -59,6 +69,7 @@ export type Enemy = Body & {
   waypoint?: Point;
   spawnRemaining: number;
   wetRemaining: number;
+  wardedBy?: number;
   pushProtection: number;
   exposedRemaining?: number;
   trapSlowRemaining?: number;
@@ -179,6 +190,7 @@ export class Combat {
   private sequence = 0;
   private pathClock = 0;
   private neighbors = new SpatialBuckets<Enemy>();
+  private wardedEnemies: Enemy[] = [];
   private navigation: Navigation;
   private largeNavigation = new Map<number, Navigation>();
   private nextEnemyId = 0;
@@ -241,6 +253,7 @@ export class Combat {
     e.hp = 0;
     e.attack = undefined;
     e.burn = undefined;
+    delete e.wardedBy;
     delete e.brokenRemaining;
     e.wetRemaining = 0;
     e.speed = 0;
@@ -297,6 +310,48 @@ export class Combat {
   private begin(yaw: number): Attack {
     return { id: ++this.sequence, yaw, age: 0, hits: new Set() };
   }
+  private wardTargets(protector: Enemy) {
+    return this.neighbors
+      .near(protector, PROTECTOR_WARD.range)
+      .filter(
+        enemy =>
+          !enemy.dead &&
+          isNormalEnemy(enemy.kind) &&
+          enemy.kind !== 'protector' &&
+          Math.hypot(enemy.x - protector.x, enemy.z - protector.z) <= PROTECTOR_WARD.range &&
+          this.navigation.clearPath(protector, enemy, 0.04),
+      );
+  }
+  private updateWards(protectors: readonly Enemy[]) {
+    for (const enemy of this.wardedEnemies) delete enemy.wardedBy;
+    this.wardedEnemies.length = 0;
+    for (const protector of protectors)
+      for (const enemy of this.wardTargets(protector)) {
+        if (enemy.wardedBy !== undefined) continue;
+        enemy.wardedBy = protector.id;
+        this.wardedEnemies.push(enemy);
+      }
+  }
+  private canCastBlight(enemy: Enemy, hero: Point, distance: number) {
+    if (distance > CASTER_BLIGHT.castRange || !this.navigation.clearPath(enemy, hero, 0.04)) return false;
+    let pending = 0;
+    for (const other of this.enemies) {
+      const attack = other.attack;
+      if (
+        other.dead ||
+        attack?.action !== 'blight' ||
+        !attack.groundTarget ||
+        attack.age >= CASTER_BLIGHT.windup + CASTER_BLIGHT.active
+      )
+        continue;
+      if (
+        ++pending >= CASTER_BLIGHT.simultaneous ||
+        Math.hypot(hero.x - attack.groundTarget.x, hero.z - attack.groundTarget.z) < CASTER_BLIGHT.range
+      )
+        return false;
+    }
+    return true;
+  }
   private startEnemyAttack(enemy: Enemy, hero: Body, furious: boolean) {
     const distance = Math.hypot(hero.x - enemy.x, hero.z - enemy.z);
     const reach = distance - this.definition.movement.radius;
@@ -306,8 +361,22 @@ export class Combat {
         action = 'shot';
         break;
       case 'charger':
-      case 'hunter':
         action = 'charge';
+        break;
+      case 'hunter':
+        action = reach <= actionStats('hunter').range ? 'melee' : 'charge';
+        break;
+      case 'protector':
+        if (
+          distance <= PROTECTOR_WARD.heroRange &&
+          this.navigation.clearPath(enemy, hero, 0.04) &&
+          this.wardTargets(enemy).length
+        )
+          action = 'guard';
+        break;
+      case 'caster':
+        if (!this.canCastBlight(enemy, hero, distance)) return;
+        action = 'blight';
         break;
       case 'elite':
         action = enemy.actionCount % 2 === 1 ? 'slam' : 'melee';
@@ -331,7 +400,12 @@ export class Combat {
     }
     const data = actionStats(enemy.kind, action);
     const activationRange = action === 'charge' && enemy.kind !== 'boss' ? ENEMIES[enemy.kind].range : data.range;
-    if (!isGroundAttack(action) && (reach > activationRange || !this.navigation.clearPath(enemy, hero, 0.04))) return;
+    if (
+      action !== 'guard' &&
+      !isGroundAttack(action) &&
+      (reach > activationRange || !this.navigation.clearPath(enemy, hero, 0.04))
+    )
+      return;
 
     const attack = this.begin(Math.atan2(enemy.x - hero.x, enemy.z - hero.z));
     attack.action = action;
@@ -377,6 +451,7 @@ export class Combat {
     for (const e of alive) if (e.trapSlowRemaining) e.trapSlowRemaining = Math.max(0, e.trapSlowRemaining - dt);
     const periodic = this.elementalEffects.update(dt, alive);
     const projectileHits = this.projectiles.step(dt, hero);
+    let protecting: Enemy[] | undefined;
     for (const enemy of this.enemies) {
       enemy.previous = { x: enemy.x, z: enemy.z };
       if (enemy.dead) {
@@ -408,7 +483,12 @@ export class Combat {
         (1 - Math.max(enemy.wetRemaining > 0 ? R.slow : 0, (enemy.trapSlowRemaining ?? 0) > 0 ? 0.2 : 0) * stats.slow);
       const distance = Math.hypot(hero.x - enemy.x, hero.z - enemy.z);
       const visible = this.navigation.clearPath(enemy, hero, enemy.radius);
-      const keepDistance = enemy.kind === 'archer' ? 7 : 0.95 + enemy.radius - SOLDIER.radius;
+      const keepDistance =
+        enemy.kind === 'archer'
+          ? 7
+          : enemy.kind === 'caster'
+            ? CASTER_BLIGHT.holdDistance
+            : 0.95 + enemy.radius - SOLDIER.radius;
       if (!enemy.attack && (distance > keepDistance || !visible)) {
         const waypoint = visible ? hero : enemy.waypoint;
         if (waypoint) {
@@ -421,7 +501,8 @@ export class Combat {
           }
         }
       }
-      if (!enemy.attack && enemy.kind === 'archer' && visible && distance < 4 && distance > 0.01) {
+      const retreatDistance = enemy.kind === 'archer' ? 4 : enemy.kind === 'caster' ? CASTER_BLIGHT.retreatDistance : 0;
+      if (!enemy.attack && visible && distance < retreatDistance && distance > 0.01) {
         vx = ((enemy.x - hero.x) / distance) * moveSpeed;
         vz = ((enemy.z - hero.z) / distance) * moveSpeed;
       }
@@ -483,6 +564,12 @@ export class Combat {
           (1 - Math.exp(-SOLDIER.turnSpeed * dt));
       if (!enemy.attack && enemy.cooldown <= 1e-8) this.startEnemyAttack(enemy, hero, furious);
       if (
+        enemy.attack?.action === 'guard' &&
+        enemy.attack.age + 1e-8 >= PROTECTOR_WARD.windup &&
+        enemy.attack.age < PROTECTOR_WARD.windup + PROTECTOR_WARD.active
+      )
+        (protecting ??= []).push(enemy);
+      if (
         enemy.attack &&
         (enemy.attack.action === 'shot' || enemy.attack.action === 'volley') &&
         !enemy.attack.released &&
@@ -500,6 +587,7 @@ export class Combat {
           );
       }
     }
+    if (protecting?.length || this.wardedEnemies.length) this.updateWards(protecting ?? []);
     const damage = this.heroKit.act({
       hero,
       alive,
@@ -524,7 +612,7 @@ export class Combat {
       }
     for (const enemy of alive) {
       const attack = enemy.attack;
-      if (!attack || attack.action === 'shot' || attack.action === 'volley') continue;
+      if (!attack || attack.action === 'shot' || attack.action === 'volley' || attack.action === 'guard') continue;
       const actionData = actionStats(enemy.kind, attack.action);
       if (
         attack.hits.has(0) ||
@@ -535,10 +623,13 @@ export class Combat {
       let hit: boolean;
       if (isGroundAttack(attack.action)) {
         if (!attack.groundTarget) continue;
-        // Ground spells resolve once at the warned position, even through cover.
+        // The Castellano's global spells pass through cover. Normal casts use the warned ground and respect walls.
         attack.hits.add(0);
         const inside = Math.hypot(hero.x - attack.groundTarget.x, hero.z - attack.groundTarget.z) <= actionData.range;
-        hit = attack.action === 'edict' ? !inside : inside;
+        hit =
+          attack.action === 'edict'
+            ? !inside
+            : inside && (attack.action !== 'blight' || this.navigation.clearPath(attack.groundTarget, hero, 0.04));
       } else {
         hit =
           (attack.action === 'charge'
@@ -580,7 +671,8 @@ export class Combat {
             Math.max(
               (hit.target.brokenRemaining ?? 0) > 0 ? R.brokenBonus : 0,
               (hit.target.exposedRemaining ?? 0) > 0 ? 0.12 : 0,
-            )),
+            )) *
+          (hit.target.wardedBy === undefined ? 1 : PROTECTOR_WARD.damageFactor),
         before = hit.target.hp;
       hit.target.hp = Math.max(0, before - amount);
       if (before > 0 && hit.target.hp <= 0) killers.set(hit.target.id, hit.source);
@@ -668,6 +760,7 @@ export class Combat {
       if (enemy.hp <= 0) {
         slain = true;
         enemy.dead = true;
+        delete enemy.wardedBy;
         delete enemy.brokenRemaining;
         enemy.attack = undefined;
         enemy.speed = 0;
@@ -681,7 +774,7 @@ export class Combat {
           z: enemy.z,
           enemyKind: enemy.kind,
           reward: ENEMIES[enemy.kind].essence,
-          core: enemy.kind === 'elite',
+          core: bearsMasteryCore(enemy.kind),
         });
       }
     if (slain && this.hp > 0 && hasRelic(this.relics, 'relic_mender') && (this.renewalCooldown ?? 0) <= 1e-8) {

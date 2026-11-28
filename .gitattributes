@@ -10,3 +10,5 @@ game/art/**/*.glb filter=lfs diff=lfs merge=lfs -text
 *.glb binary
 *.jpg binary
 *.hdr binary
+game/public/**/*.png -filter binary
+game/public/**/*.mp3 binary

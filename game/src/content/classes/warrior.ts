@@ -24,7 +24,7 @@ export const WARRIOR: ClassDefinition = Object.freeze({
       upgradeDescription: 'La protección aumenta a 12/16 puntos; dura hasta 4 s. Afinidad III permite la maestría.',
       mastery: 'Guerrero sísmico',
       masteryDescription:
-        'Cada segundo pulso de Torbellino libera una onda sísmica de 8 de daño en un radio de 3,2 m y aplica Quebranto.',
+        'Cada dos pulsos principales de Torbellino, una onda de 3,2 m causa 8 de daño base y aplica Quebranto.',
     }),
     air: Object.freeze({
       description:
@@ -32,22 +32,21 @@ export const WARRIOR: ClassDefinition = Object.freeze({
       upgradeDescription:
         'El alcance adicional aumenta a 0,55/0,75 m y mejora el empuje y la atracción. Afinidad III permite la maestría.',
       mastery: 'Guerrero del vendaval',
-      masteryDescription: 'Torbellino gana un 25 % de radio y atrae con más fuerza. No desplaza al jefe.',
+      masteryDescription: 'Torbellino gana hasta un 25 % de radio y atrae con más fuerza a enemigos desplazables.',
     }),
     fire: Object.freeze({
       description: 'Tu espada y Torbellino aplican quemadura durante 3 s.',
       upgradeDescription:
         'Aumenta la proporción de fuego y la potencia de quemadura. Afinidad III permite la maestría.',
       mastery: 'Guerrero de la brasa',
-      masteryDescription:
-        'Los enemigos quemados explotan al morir. Torbellino añade dos pulsos y 0,8 s a su duración base.',
+      masteryDescription: 'Los enemigos quemados explotan al morir. Torbellino añade dos pulsos y dura 0,8 s más.',
     }),
     water: Object.freeze({
       description: 'Empapa y ralentiza. La espada empuja a los enemigos, sin congelarlos.',
       upgradeDescription: 'Aumenta el empuje de la espada. Afinidad III permite la maestría.',
       mastery: 'Guerrero de la marea',
       masteryDescription:
-        'Golpear con la espada a un enemigo ya empapado provoca salpicadura. Torbellino alcanza un 20 % más lejos.',
+        'Golpear con la espada a un enemigo ya empapado provoca salpicadura. Torbellino gana hasta un 20 % de radio.',
     }),
   }),
 });

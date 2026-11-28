@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { CAPTURE } from '../content/activities.ts';
 import { CAMPAIGN } from '../content/campaign.ts';
-import { classAffinity } from '../content/class-definition.ts';
+import { castellanAttackLabel, castellanAttackPhase } from '../content/castellan-phase.ts';
 import { ARCHER_KIT, archerRange, arrowArmorIgnore } from '../content/classes/archer.ts';
 import { MAGE_KIT, mageRange } from '../content/classes/mage.ts';
 import { IMPETUS, WHIRLWIND } from '../content/combat.ts';
-import { BOSS_ATTACK_CUES, BOSS_FURY, ENEMIES, actionStats, isGroundAttack } from '../content/enemies.ts';
+import { BOSS_FURY, ENEMIES, HUNTER_ATTACK_CUES, actionStats, isGroundAttack } from '../content/enemies.ts';
 import { regionAt } from '../content/map.ts';
 import { STONE_HEART_CAPTAIN, stoneHeartRegion } from '../content/stone-heart.ts';
 import { abilityData } from '../content/ranged-abilities.ts';
+import { RELICS, RELIC_SLOTS } from '../content/relics.ts';
 import { techniqueValue } from '../content/techniques.ts';
 import { RangedArsenal } from '../domain/classes/ranged-arsenal.ts';
 import { WarriorArsenal } from '../domain/classes/warrior-arsenal.ts';
@@ -18,12 +18,13 @@ import { createIcon, iconPath } from '../app/icons.ts';
 import { affinitySummary, relicSummary } from '../app/relics.ts';
 import { techniqueSummary } from '../app/techniques.ts';
 import { createAnnouncer } from './announcer.ts';
+import { masteryStatus } from './build-summary.ts';
 import type { UiContext } from './context.ts';
 import { bearingArrow, bearingWord, clockLabel, element } from './dom.ts';
 import { createRadar } from './radar.ts';
 import { createTutorial } from './tutorial.ts';
 
-const BASIC_ABILITIES = ['warrior:sword', 'mage:orb', 'archer:arrow'];
+const BASIC_ABILITIES = ['warrior:sword', 'mage:orb', 'archer:arrow', 'priest:orb'];
 const MAJOR_ACTIONS: Record<string, string> = {
   melee: 'Barrido · sal del arco',
   slam: 'Golpe al suelo · sal del círculo',
@@ -100,11 +101,13 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
     const { run, definition } = ctx,
       combat = run.combat,
       mage = ctx.classId === 'mage',
+      priest = ctx.classId === 'priest',
       archer = ctx.classId === 'archer';
     if (combat.cleared && run.progression.drops.length) return 'Recoge la esencia restante';
     if (combat.whirlwind) return `${definition.skill.name} en curso`;
     if (combat.attack) {
       if (mage) return 'Lanzando hechizo';
+      if (priest) return 'Lanzando proyectil votivo';
       if (archer) return combat.attack.age < definition.basic.windup ? 'Tensando el arco' : 'Flecha liberada';
       if (combat.attack.age < definition.basic.windup) return 'Preparando espadazo';
       if (combat.attack.age < definition.basic.windup + definition.basic.active)
@@ -113,6 +116,7 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
     }
     if (combat.enemies.some(e => e.spawnRemaining > 0)) return 'Se acercan refuerzos';
     if (combat.targetId) return 'Objetivo a alcance';
+    if (priest) return `Busca un objetivo a menos de ${definition.basic.range} m`;
     if (mage || archer)
       return `Busca un objetivo a menos de ${mage ? mageRange(combat.loadout) : archerRange(combat.loadout)} m`;
     return 'Acércate a un enemigo';
@@ -163,6 +167,7 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
       combat = run.combat,
       progress = run.progression;
     const mage = ctx.classId === 'mage',
+      priest = ctx.classId === 'priest',
       archer = ctx.classId === 'archer';
     const clock = clockLabel(combat.time),
       action = actionText();
@@ -196,7 +201,7 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
             [{ transform: 'translateX(-3px)' }, { transform: 'translateX(3px)' }, { transform: 'none' }],
             { duration: 170 },
           );
-      } else if (combat.hp - shownHp >= 1)
+      } else if (combat.hp - shownHp >= 1 && !ctx.quiet())
         element('health-text').animate([{ color: '#c4f5b3', textShadow: '0 0 10px #7fdc6a' }, {}], { duration: 800 });
       shownHp = combat.hp;
     }
@@ -233,41 +238,54 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
           : 'Duelo en el territorio';
     element('affinity-text').textContent = affinitySummary(progress);
     element('affinity-text').dataset.element = progress.element ?? '';
-    element('mastery-text').textContent = progress.mastery
-      ? classAffinity(definition, progress.element!).mastery
-      : `Maestría: afinidad ${progress.affinityRank}/3 · ${progress.core ? 'núcleo obtenido' : 'falta núcleo'}`;
+    const mastery = masteryStatus(progress, definition);
+    const masteryText = element('mastery-text');
+    masteryText.dataset.state = mastery.state;
+    masteryText.dataset.element = progress.element ?? '';
+    element('mastery-name').textContent = mastery.name;
+    element('mastery-requirements').textContent = mastery.state === 'active' ? 'Maestría activa' : mastery.requirements;
     element('encounter-clock').textContent = clock;
     element('auto-action').textContent = action;
 
     const airTargets = progress.element === 'air' ? (progress.mastery ? 2 : 1) : 0;
     element('impetus-text').textContent = archer
       ? `${combat.impetusStacks} / 3 · hasta ${ARCHER_KIT.precision.targets[combat.impetusStacks] + airTargets + techniqueValue(progress.techniques, 'piercing')} blancos`
-      : mage
+      : mage || priest
         ? `${combat.impetusStacks} / ${arcaneCharges}${combat.impetusStacks === arcaneCharges ? ' · preparado' : ''}`
         : `${combat.impetusStacks} / ${IMPETUS.maxStacks} · +${Math.round(combat.impetusStacks * IMPETUS.damagePerStack * 100)} %`;
     element('impetus-expiry').textContent = archer
       ? combat.impetusStacks
         ? `Acierta de nuevo en ${impetusTime.toFixed(1)} s · fallar rompe la racha`
         : 'Encadena aciertos para atravesar enemigos'
-      : mage
+      : priest
         ? combat.impetusStacks === arcaneCharges
-          ? 'Próximo orbe: +60 % y daño en área'
-          : `Cada ${arcaneCharges + 1} orbes se potencia · cargas sin caducidad`
-        : combat.impetusStacks
-          ? `Se pierde en ${impetusTime.toFixed(1)} s`
-          : 'Acierta espadazos para acumular';
+          ? 'Próximo proyectil: estalla y activa Amparo si está listo'
+          : `Cada ${arcaneCharges + 1} lanzamientos se potencia`
+        : mage
+          ? combat.impetusStacks === arcaneCharges
+            ? 'Próximo orbe: +60 % y daño en área'
+            : `Cada ${arcaneCharges + 1} orbes se potencia · cargas sin caducidad`
+          : combat.impetusStacks
+            ? `Se pierde en ${impetusTime.toFixed(1)} s`
+            : 'Acierta espadazos para acumular';
     const impetusBar = element<HTMLProgressElement>('impetus-time');
-    impetusBar.hidden = mage;
+    impetusBar.hidden = mage || priest;
     impetusBar.max = passiveTimeout;
     impetusBar.value = combat.impetusRemaining;
     impetusBar.setAttribute('aria-label', `Tiempo de ${definition.passive.name}`);
     stackPips.forEach((pip, index) => {
-      pip.hidden = (mage || archer) && index >= (mage ? arcaneCharges : 3);
+      pip.hidden = (mage || priest || archer) && index >= (archer ? 3 : arcaneCharges);
       pip.classList.toggle('filled', index < combat.impetusStacks);
     });
 
     element('whirlwind-text').textContent = windLabel;
-    const skillCooldown = mage ? MAGE_KIT.cataclysm.cooldown : archer ? ARCHER_KIT.rain.cooldown : WHIRLWIND.cooldown;
+    const skillCooldown = priest
+      ? abilityData('priest:cataclysm').cooldown
+      : mage
+        ? MAGE_KIT.cataclysm.cooldown
+        : archer
+          ? ARCHER_KIT.rain.cooldown
+          : WHIRLWIND.cooldown;
     element<HTMLProgressElement>('whirlwind-time').value = combat.whirlwind
       ? 1 - combat.whirlwind.age / combat.whirlwind.duration
       : 1 - combat.whirlwindCooldown / skillCooldown;
@@ -275,9 +293,12 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
 
     const barrier = kitState.barrier,
       detail = element('element-detail');
-    detail.hidden = progress.element !== 'earth' && progress.element !== 'air';
-    detail.textContent =
-      progress.element === 'earth'
+    detail.hidden = !priest && progress.element !== 'earth' && progress.element !== 'air';
+    detail.textContent = priest
+      ? barrier
+        ? `Amparo: ${Math.ceil(barrier.amount)} puntos · ${barrier.remaining.toFixed(1)} s`
+        : `Amparo: ${kitState.barrierCooldown ? `${kitState.barrierCooldown.toFixed(1)} s` : 'listo'} · ${progress.element === 'earth' ? 'Quebranto +15 %' : 'Empapado ralentiza'}`
+      : progress.element === 'earth'
         ? archer
           ? `Pedernal: ignora ${Math.round(arrowArmorIgnore(combat.loadout) * 100)} % de armadura · Quebranto +15 %`
           : barrier
@@ -300,10 +321,20 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
     banner.textContent = run.objective;
     banner.dataset.stage = run.stoneHeart?.phase ?? run.incursion?.kind ?? run.phase;
     const boss = run.boss;
-    const major = boss && !boss.dead ? boss : (run.elite ?? run.hunter);
+    const elite = run.elite;
+    const hunter = run.hunter;
+    const closer =
+      elite &&
+      hunter &&
+      Math.hypot(hunter.x - body.x, hunter.z - body.z) < Math.hypot(elite.x - body.x, elite.z - body.z)
+        ? hunter
+        : (elite ?? hunter);
+    const major = boss && !boss.dead ? boss : closer;
     const majorName = major && (run.stoneHeart ? STONE_HEART_CAPTAIN : ENEMIES[major.kind].name);
     element('place').textContent = run.stoneHeart ? stoneHeartRegion(body) : regionAt(body);
-    const core = run.progression.drops.find(drop => drop.core);
+    const [core] = run.progression.drops
+      .filter(drop => drop.core)
+      .sort((a, b) => Math.hypot(a.x - body.x, a.z - body.z) - Math.hypot(b.x - body.x, b.z - body.z));
     const heldPost = run.capture.pressure ? run.capture.point : undefined;
     const missionTarget = run.stoneHeart?.destination(combat, body);
     const destination = missionTarget ?? core ?? major ?? heldPost ?? { x: 4, z: -18 };
@@ -315,22 +346,31 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
     element('boss-panel').hidden = !inGame || !major;
     if (major) {
       const action = major.attack?.action ?? 'melee';
-      const cue = major.kind === 'boss' ? BOSS_ATTACK_CUES[action] : undefined;
+      const cue = major.kind === 'hunter' ? HUNTER_ATTACK_CUES[action] : undefined;
+      const timing = actionStats(major.kind, action);
+      const recovery = major.kind === 'hunter' ? timing.windup + timing.active : Infinity;
       element('boss-name').textContent =
         `${majorName}${major.kind === 'boss' && major.hp <= major.maxHp * BOSS_FURY.healthFraction ? ' · Furia' : ''}`;
       element<HTMLProgressElement>('boss-health').max = major.maxHp;
       element<HTMLProgressElement>('boss-health').value = major.hp;
       element('boss-life').textContent = `${Math.ceil(major.hp)} / ${major.maxHp}`;
-      element('boss-action').textContent =
+      const actionLabel = element('boss-action');
+      actionLabel.dataset.castellanPhase =
+        major.kind === 'boss' && major.spawnRemaining <= 0 ? castellanAttackPhase(major.attack) : '';
+      actionLabel.textContent =
         major.spawnRemaining > 0
-          ? 'Se aproxima…'
-          : major.attack
-            ? isGroundAttack(action) && major.attack.age >= actionStats(major.kind, action).windup
-              ? 'Recuperándose · aprovecha para atacar'
-              : cue
-                ? `${cue.name} · ${cue.instruction}`
-                : MAJOR_ACTIONS[action]
-            : 'Reposicionándose';
+          ? major.kind === 'boss' && run.bossEntry === 'gate'
+            ? 'Ante el rastrillo…'
+            : 'Se aproxima…'
+          : major.kind === 'boss'
+            ? castellanAttackLabel(major.attack)
+            : major.attack
+              ? major.attack.age >= recovery
+                ? 'Recuperándose · aprovecha para atacar'
+                : cue
+                  ? `${cue.name} · ${cue.instruction}`
+                  : MAJOR_ACTIONS[action]
+              : 'Reposicionándose';
     }
 
     let warning = '';
@@ -422,7 +462,7 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
     explorationHelp.hidden = !!destinations.length;
     const hint = run.stoneHeart
       ? 'La armería está al oeste del patio.'
-      : 'Explora para descubrir recompensas, mercader y captura.';
+      : 'Explora para descubrir altares, recompensas y puestos de captura.';
     if (explorationHelp.textContent !== hint) explorationHelp.textContent = hint;
     const focus = run.focus(body);
     element('interaction-prompt').hidden = !state.active || !focus;
@@ -430,6 +470,25 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
       element('interaction-description').textContent = 'Salón asegurado · prende la señal';
       element<HTMLButtonElement>('interact').disabled = false;
       element('interaction-verb').textContent = 'Encender almenara';
+    } else if (focus?.kind === 'shrine') {
+      element('interaction-description').textContent = 'Santuario del salón · desbloquea al Sacerdote';
+      element<HTMLButtonElement>('interact').disabled = false;
+      element('interaction-verb').textContent = 'Consagrar santuario';
+    } else if (focus?.kind === 'altar') {
+      const labels = run.altarRelics.map(id => RELICS[id].name);
+      const affinity = !!run.progression.element;
+      element('interaction-description').textContent =
+        focus.status === 'used'
+          ? exploration.label(focus)
+          : !affinity
+            ? 'Altar · elige primero tu afinidad principal'
+            : labels.length
+              ? `Altar · ${labels.join(' o ')} · si renuncias, ${focus.amount} monedas`
+              : run.progression.relics.length === RELIC_SLOTS
+                ? `Altar · espacios llenos · ${focus.amount} monedas`
+                : `Altar · reliquias afines ya equipadas · ${focus.amount} monedas`;
+      element<HTMLButtonElement>('interact').disabled = focus.status !== 'available' || !affinity;
+      element('interaction-verb').textContent = 'Abrir los sellos';
     } else if (focus) {
       const full = focus.kind === 'fountain' && combat.hp >= combat.maxHp;
       element('interaction-description').textContent =
@@ -447,18 +506,19 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
         focus.kind === 'shop' ? 'Ver mercancías' : focus.kind === 'chest' ? 'Abrir cofre' : 'Beber';
     }
     const capture = run.capture,
+      profile = capture.profile,
       point = capture.point;
     element('capture-panel').hidden =
-      !point?.discovered || Math.hypot(point.x - body.x, point.z - body.z) > CAPTURE.radius + 10;
+      !point?.discovered || Math.hypot(point.x - body.x, point.z - body.z) > profile.radius + 10;
     element('capture-title').textContent =
       capture.state === 'completed'
-        ? `Puesto asegurado · +${CAPTURE.reward} monedas`
+        ? `Puesto asegurado · +${profile.reward} monedas`
         : capture.state === 'closed'
           ? 'Captura cerrada'
           : capture.state === 'warning'
             ? `La captura comienza en ${Math.ceil(capture.warningRemaining)} s`
-            : 'Puesto de la fortaleza';
-    element<HTMLProgressElement>('capture-progress').max = CAPTURE.duration;
+            : profile.name;
+    element<HTMLProgressElement>('capture-progress').max = profile.duration;
     element<HTMLProgressElement>('capture-progress').value = capture.progress;
     element('capture-description').textContent =
       capture.state === 'completed'
@@ -466,33 +526,38 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
         : capture.state === 'closed'
           ? 'La llegada del Castellano cierra este objetivo.'
           : capture.state === 'idle'
-            ? `Entra al círculo · resiste ${CAPTURE.duration} s · gana ${CAPTURE.reward} monedas`
+            ? `${profile.risk} · ${profile.duration} s · ${profile.reward} monedas y elección de reliquia`
             : capture.inside
-              ? `${capture.progress.toFixed(1)} / ${CAPTURE.duration} s · atraes refuerzos mientras resistes`
+              ? `${capture.progress.toFixed(1)} / ${profile.duration} s · ${profile.risk.toLowerCase()}`
               : 'Fuera del círculo · avance conservado';
     const loot = element('loot-feedback');
     loot.hidden = !state.active || exploration.noticeRemaining <= 0;
     if (loot.textContent !== exploration.notice) loot.textContent = exploration.notice;
+    return focus;
   }
 
   function update() {
     updateHeroPanel();
     const alarmed = updateSituation();
     if (ctx.state.active) announcer.check();
-    tutorial.update();
-    updateExploration();
+    tutorial.update(updateExploration());
     if (alarmed) element('loot-feedback').hidden = true;
   }
 
   return {
     update,
+    priestUnlocked: announcer.priestUnlocked,
     /** Throttle for the frame loop: true when the HUD should refresh this frame. */
     due: (dt: number) => cadence.due(dt),
     /** Brief arc towards whoever just landed a melee blow; projectiles keep only the full-screen flash. */
     showHitDirection(attacker: Point) {
       const arc = element('hit-direction');
       arc.style.setProperty('--angle', `${(-ctx.bearingTo(attacker)).toFixed(3)}rad`);
-      arc.animate([{ opacity: 0.95 }, { opacity: 0 }], { duration: 700, easing: 'ease-in' });
+      for (const animation of arc.getAnimations()) animation.cancel();
+      arc.animate(ctx.quiet() ? [{ opacity: 0.45 }, { opacity: 0.45 }] : [{ opacity: 0.95 }, { opacity: 0 }], {
+        duration: 700,
+        easing: 'ease-in',
+      });
     },
     hideMarkers() {
       for (const marker of edgeMarkers) marker.item.hidden = true;

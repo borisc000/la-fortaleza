@@ -43,7 +43,11 @@ for (const cls of ['warrior', 'mage', 'archer'] as const)
       for (const target of LANDMARKS) assert.ok(nav.waypoint(target, start), target.name);
       for (const seed of [1, 19, 9173]) {
         const run = new Run(PLAY_AREA, world.movementSolids, seed, cls, 'fire');
-        assert.equal(run.exploration.objects.length, 33, 'No extra rewards for the larger map');
+        assert.equal(
+          run.exploration.objects.filter(object => object.kind !== 'altar').length,
+          33,
+          'Original arrival distribution',
+        );
         for (const enemy of run.combat.enemies) {
           assert.ok(Math.hypot(enemy.x - start.x, enemy.z - start.z) > 6);
           assert.ok(Math.hypot(enemy.x - start.x, enemy.z - start.z) < 17);

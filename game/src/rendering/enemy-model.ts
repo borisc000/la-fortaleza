@@ -4,6 +4,7 @@ import type { EnemyKind } from '../content/enemies.ts';
 import { addChargerKit } from './enemy-charger.ts';
 import { addInfantryKit } from './enemy-infantry.ts';
 import { addLordKit } from './enemy-lords.ts';
+import { addCasterKit, addProtectorKit } from './enemy-support.ts';
 import { beveledBox, type EnemyMaterial, type EnemyPartBuilder, type EnemySlot, shade } from './enemy-shapes.ts';
 
 export type ArticulatedEnemy = Exclude<EnemyKind, 'thrall' | 'hunter'>;
@@ -65,8 +66,8 @@ function rib(sign: number, level: number) {
 }
 
 function graveAnatomy(put: EnemyPartBuilder, kind: ArticulatedEnemy) {
-  const heavy = kind === 'charger' || kind === 'elite' || kind === 'boss';
-  const clothArms = kind === 'archer';
+  const heavy = kind === 'charger' || kind === 'protector' || kind === 'elite' || kind === 'boss';
+  const clothArms = kind === 'archer' || kind === 'caster';
   for (const [leg, arm, direction] of [
     ['leg0', 'arm0', -1],
     ['leg1', 'arm1', 1],
@@ -171,6 +172,8 @@ export function buildEnemyParts(kind: ArticulatedEnemy): EnemyParts {
   graveAnatomy(put, kind);
   if (kind === 'soldier' || kind === 'archer') addInfantryKit(put, kind);
   else if (kind === 'charger') addChargerKit(put);
+  else if (kind === 'protector') addProtectorKit(put);
+  else if (kind === 'caster') addCasterKit(put);
   else addLordKit(put, kind);
   return Array.from(buckets.values(), ({ slot, material, meshes }) => {
     const geometry = mergeGeometries(meshes)!;

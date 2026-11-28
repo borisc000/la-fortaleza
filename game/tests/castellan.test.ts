@@ -104,7 +104,7 @@ test('the warning stays at the warned ground position even when the distant boss
   assert.equal(scene.children.length, 0);
 });
 
-test('the Verdugo reaches ranged targets, yields no core and can be retired as a normal foe', () => {
+test('the Verdugo reaches ranged targets, yields its own core and can withdraw from the hunt', () => {
   const { combat, enemy } = fight('hunter', 12);
   combat.step(PLAYER.step, hero);
   assert.equal(enemy.attack?.action, 'charge');
@@ -126,7 +126,7 @@ test('the Verdugo reaches ranged targets, yields no core and can be retired as a
   const death = close.combat.takeEvents().find(event => event.type === 'death');
   assert.equal(death?.enemyKind, 'hunter');
   assert.equal(death?.reward, ENEMIES.hunter.essence);
-  assert.equal(death?.core, false);
+  assert.equal(death?.core, true);
   assert.equal(combat.retireNormal(enemy), true);
   assert.ok(!combat.takeEvents().some(event => event.type === 'death'));
 });

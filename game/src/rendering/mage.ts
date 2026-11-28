@@ -4,17 +4,17 @@ import { polishCharacter } from './character-polish.ts';
 import * as THREE from 'three';
 
 /** Procedural scale model: hood, long robe and staff, pending final character art. */
-export function createMage() {
-  const asset = createMageAsset();
+export function createMage(priest = false) {
+  const asset = createMageAsset(undefined, priest);
   if (asset) return asset;
   const root = new THREE.Group();
-  root.name = 'Mago — figura provisional';
-  const cloth = new THREE.MeshStandardMaterial({ color: 0x383b55, roughness: 0.95 });
+  root.name = priest ? 'Sacerdote' : 'Mago — figura provisional';
+  const cloth = new THREE.MeshStandardMaterial({ color: priest ? 0x735e45 : 0x383b55, roughness: 0.95 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x9b8760, metalness: 0.4, roughness: 0.65 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x47372e, roughness: 0.9 });
   const skin = new THREE.MeshStandardMaterial({ color: 0x9c7960, roughness: 1 });
   const crystal = new THREE.MeshStandardMaterial({
-    color: 0xc4dcf3,
+    color: priest ? 0xf4dcb3 : 0xc4dcf3,
     emissive: 0x7599d0,
     emissiveIntensity: 0.8,
     roughness: 0.25,
@@ -139,7 +139,7 @@ export function createMage() {
   );
   // Back drape follows the shoulder mantle, with depth and folds clear in profile.
   mesh(tailoredPanel(0.43, 0.67, 0.018, 0.025), cloth, 0, 1.13, 0.18).rotation.x = -0.08;
-  root.name = 'Mago — prendas y silueta';
+  root.name = priest ? 'Sacerdote — hábito de vigilia' : 'Mago — prendas y silueta';
   return {
     root,
     walk(dt: number, speed: number) {

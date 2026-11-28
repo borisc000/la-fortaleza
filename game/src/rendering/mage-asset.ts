@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { MAGE } from '../content/classes/mage.ts';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadHeroModel } from './hero-model-loader.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 let source: THREE.Group | undefined, pending: Promise<void> | undefined;
 export function loadMageAsset(): Promise<void> {
   if (source) return Promise.resolve();
-  return (pending ??= new GLTFLoader()
-    .loadAsync(`${import.meta.env.BASE_URL}assets/models/mage-slim.glb`)
+  return (pending ??= loadHeroModel('mage-slim.glb')
     .then(gltf => {
       source = gltf.scene;
     })
@@ -15,10 +14,10 @@ export function loadMageAsset(): Promise<void> {
       throw error;
     }));
 }
-export function createMageAsset(template = source) {
+export function createMageAsset(template = source, priest = false) {
   if (!template) return undefined;
   const root = clone(template) as THREE.Group;
-  root.name = 'Mago — malla subdividida y articulada';
+  root.name = priest ? 'Sacerdote — hábito de vigilia' : 'Mago — malla subdividida y articulada';
   const materials = new Set<THREE.MeshStandardMaterial>(),
     bones = new Map<string, THREE.Bone>(),
     bind = new Map<string, THREE.Quaternion>();
@@ -33,6 +32,11 @@ export function createMageAsset(template = source) {
       o.receiveShadow = true;
       const copy = (m: THREE.Material) => {
         const c = m.clone() as THREE.MeshStandardMaterial;
+        if (priest) {
+          if (c.name.startsWith('Lana')) c.color.set(c.name.includes('ciruela') ? 0x936a45 : 0xd3bb90);
+          if (c.name.startsWith('Forro')) c.color.set(0x6b4b39);
+          if (c.name.startsWith('Cristal')) c.color.set(0xffd982);
+        }
         materials.add(c);
         return c;
       };
@@ -55,7 +59,9 @@ export function createMageAsset(template = source) {
   }
   const sparks = new THREE.Group();
   const sparkGeo = new THREE.OctahedronGeometry(0.05);
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xb8f3ff });
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: priest ? 0xffdf9e : 0xb8f3ff,
+  });
   for (let i = 0; i < 3; i++) sparks.add(new THREE.Mesh(sparkGeo, sparkMat));
   const staffLight = new THREE.Group();
   const release = new THREE.Group();
@@ -106,7 +112,7 @@ export function createMageAsset(template = source) {
         m.emissive.set(flash > 0 ? 0xac3927 : 0x000000);
         m.emissiveIntensity = flash;
         if (m.name.includes('Cristal')) {
-          m.emissive.set(0x267e9b);
+          m.emissive.set(priest ? 0xaf7331 : 0x267e9b);
           m.emissiveIntensity =
             0.32 + charges * 0.57 + (age !== undefined ? 0.35 * Math.sin(Math.min(1, age / 0.4) * Math.PI) : 0);
         }

@@ -65,3 +65,19 @@ Recurso original creado en Blender 4.2.17 mediante art/build_warrior.py. Escena 
 ## Pulido conjunto — 2026-11-07
 
 Ajustes de las mallas originales y preservación de las tres bases aprobadas. Autoría con los generadores Blender del proyecto.
+
+## Coherencia artística — 4.1
+
+Los 13 archivos de terceros del manifiesto corresponden a cuatro materiales y un cielo HDR de Poly Haven. Están incluidos en la compilación local bajo CC0. [Licencia de los recursos](https://polyhaven.com/license)
+
+| Familia | Procedencia vigente |
+|---|---|
+| Guerrero, Mago y Arquero | GLB originales del proyecto con fuentes editables en `art/`. El Atelier conserva tres exportaciones aprobadas del 7 de noviembre y figuras históricas de escala. |
+| Fortaleza, patio, jardín, ruinas y actividades | Piezas creadas en código con piedra, madera y suelo del manifiesto. Los recursos compartidos del exterior, el interior y el Atelier conservan la misma procedencia. |
+| Enemigos y avisos | Geometría y materiales del proyecto. Los despojos usan un modelo instanciado para concentrar el coste de dibujo de la horda. |
+| Portada, tarjetas y retratos | Dos conceptos generados para el proyecto, una captura del salón y tres retratos renderizados a partir de los GLB propios. Tipografías del sistema. |
+| Antorchas y almenara | Hierro de la familia de la puerta y geometría de llama original en `src/rendering/torch-flame.ts`. Puerta, patio, almenara y Atelier comparten el modelo de llama. |
+
+El Sacerdote usa la malla original del Mago con materiales de vigilia, y su santuario usa geometría del proyecto. Las figuras de respaldo quedan disponibles si falla la carga de la malla.
+
+El código en `art/build_soundscape.py` genera los cinco fondos originales de 4.3. Las señales de combate se sintetizan con Web Audio. Los iconos instalables derivan de la ilustración Puerta de hierro.

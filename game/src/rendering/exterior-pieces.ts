@@ -18,6 +18,14 @@ export type PieceMaterials = {
   feather: THREE.MeshStandardMaterial;
 };
 
+export function createPieceIron(soot: THREE.Vector4[]) {
+  return weather(
+    new THREE.MeshStandardMaterial({ color: 0x3a403e, metalness: 0.75, roughness: 0.6 }),
+    IRON_WEATHERING,
+    soot,
+  );
+}
+
 /** E2.2 materials: cooler, weathered stone; greyed timber; rusting iron. `soot` holds the torch plumes. */
 export function createPieceMaterials(assets: Assets, soot: THREE.Vector4[]): PieceMaterials {
   const stone = weather(assets.materials.castle_wall_slates.clone(), STONE_WEATHERING, soot);
@@ -25,11 +33,7 @@ export function createPieceMaterials(assets: Assets, soot: THREE.Vector4[]): Pie
   stone.normalScale.set(0.9, 0.9);
   const wood = weather(assets.materials.weathered_brown_planks.clone(), WOOD_WEATHERING, soot);
   wood.color.set(0xb3a797);
-  const iron = weather(
-    new THREE.MeshStandardMaterial({ color: 0x3a403e, metalness: 0.75, roughness: 0.6 }),
-    IRON_WEATHERING,
-    soot,
-  );
+  const iron = createPieceIron(soot);
   const trim = weather(stone.clone(), STONE_WEATHERING, soot);
   trim.color.set(0xa9a89d);
   const keepStone = weather(stone.clone(), STONE_WEATHERING, soot);
@@ -164,6 +168,222 @@ export function createKit(sink: PieceSink, fallback: THREE.Material) {
   return { add, solid, box, cylinderBetween, metreUV, drum, roundSolid };
 }
 export type Kit = ReturnType<typeof createKit>;
+
+type CurtainWall = {
+  x: number;
+  z: number;
+  width: number;
+  height: number;
+  depth?: number;
+  state?: 'besieged' | 'repaired';
+};
+
+export const EAST_CURTAIN_BAY = { x: 44, z: -18, width: 18, height: 7.1, depth: 2.2 } as const satisfies CurtainWall;
+
+function chippedMerlon(
+  kit: Kit,
+  material: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  depth: number,
+  side: number,
+) {
+  // One corner is lost. The remaining crest and the foot still span the original 0.95 × 0.96 m bounds.
+  const profile = new THREE.Shape();
+  profile.moveTo(side * -0.475, -0.48);
+  profile.lineTo(side * 0.475, -0.48);
+  profile.lineTo(side * 0.475, 0.02);
+  profile.lineTo(side * 0.29, 0.1);
+  profile.lineTo(side * 0.18, 0.31);
+  profile.lineTo(side * 0.02, 0.31);
+  profile.lineTo(side * -0.08, 0.48);
+  profile.lineTo(side * -0.475, 0.48);
+  profile.closePath();
+  const stone = new THREE.ExtrudeGeometry(profile, { depth, bevelEnabled: false });
+  const position = stone.getAttribute('position'),
+    normal = stone.getAttribute('normal'),
+    uv = stone.getAttribute('uv');
+  for (let i = 0; i < position.count; i++) {
+    position.setZ(i, position.getZ(i) > 0 ? depth / 2 : -depth / 2);
+    uv.setXY(
+      i,
+      (Math.abs(normal.getX(i)) > 0.5 ? position.getZ(i) + z : position.getX(i) + x) / 2.4,
+      (Math.abs(normal.getY(i)) > 0.5 ? position.getZ(i) + z : position.getY(i) + y) / 2.4,
+    );
+  }
+  kit.add(stone, material, [x, y, z], 0, true);
+}
+
+/** Curtain wall with interchangeable display states and the same movement and camera bounds. */
+export function buildCurtainWall(
+  kit: Kit,
+  m: PieceMaterials,
+  { x, z, width, height, depth = 2.2, state = 'besieged' }: CurtainWall,
+) {
+  const { add, box, cylinderBetween } = kit;
+  const { stone, trim, dark, wood, iron, banner } = m;
+  const besieged = state === 'besieged',
+    motif = Math.abs(Math.round(x * 13 + z * 7)),
+    face = z + depth / 2,
+    firstChip = 1 + (motif % Math.max(1, Math.floor(width / 1.75) - 2));
+
+  box(x, height / 2, z, width, height, depth, stone, true);
+  box(x, 0.45, z, width + 0.35, 0.9, depth + 0.45, trim, true);
+  box(x, height - 0.5, z, width + 0.25, 0.23, depth + 0.3, trim);
+  for (let n = -width / 2 + 0.55, i = 0; n < width / 2; n += 1.75, i++) {
+    const chip = besieged && (i === firstChip || (width > 26 && i % 13 === (firstChip + 6) % 13));
+    if (chip) chippedMerlon(kit, stone, x + n, height + 0.48, z, depth + 0.15, (i + motif) % 2 ? -1 : 1);
+    else {
+      box(x + n, height + 0.48, z, 0.95, 0.96, depth + 0.15, stone, true);
+      if (!besieged || (i + motif) % 3 !== 0) box(x + n, height + 1.02, z, 1.06, 0.12, depth + 0.3, trim);
+    }
+  }
+  if (width < 18 || height <= 6) return;
+
+  // Broken buttress caps and alternating slits distinguish the approach from the inner enclosure.
+  for (let n = -width / 2 + 4.5, i = 0; n < width / 2 - 2; n += 9, i++) {
+    const low = besieged && (i + motif) % 3 === 0,
+      pilasterHeight = height * (low ? 0.73 : 0.88);
+    box(x + n, pilasterHeight / 2, face + 0.2, 1.2, pilasterHeight, 0.45, trim);
+    box(x + n, pilasterHeight + 0.08, face + 0.28, low ? 1.34 : 1.5, 0.24, 0.59, trim);
+    if (n + 2.55 >= width / 2 - 0.6) continue;
+    const windowX = x + n + 2.55,
+      windowY = height * ((motif + i) % 2 ? 0.54 : 0.61);
+    box(windowX, windowY, face + 0.025, low ? 0.29 : 0.2, 1.02, 0.05, dark);
+    box(windowX, windowY - 0.57, face + 0.076, 0.63, 0.13, 0.17, trim);
+    for (const shift of [-1, 1])
+      box(windowX + shift * 0.34, height * 0.29 + shift * 0.13, face + 0.035, 0.62, 0.23, 0.09, trim);
+  }
+  for (let n = -width / 2 + 0.7, i = 0; n < width / 2 - 0.12; n += 1.68, i++) {
+    if (besieged && (i + motif) % 4 === 0) continue;
+    const drop = (i + motif) % 3 ? 0.42 : 0.52;
+    box(x + n, height - 0.63 - drop / 2, face + 0.16, 0.38, drop, 0.34, trim);
+  }
+
+  // A small section of timber breastwork tells the two states apart at playing distance.
+  const centre = x + width * (motif % 2 ? -0.17 : 0.17),
+    railZ = face - 0.17,
+    timberY = height + 0.26;
+  for (const offset of [-1.55, 1.55]) {
+    if (besieged && offset > 0) continue;
+    box(centre + offset, timberY - 0.09, railZ, 0.19, 1.12, 0.21, wood);
+    box(centre + offset, timberY + 0.26, railZ + 0.12, 0.19, 0.14, 0.05, iron);
+  }
+  if (besieged) {
+    const beam = new THREE.BoxGeometry(2.1, 0.17, 0.18);
+    beam.rotateZ(-0.23);
+    add(beam, wood, [centre - 0.83, timberY + 0.13, railZ + 0.12]);
+  } else {
+    for (const y of [timberY - 0.13, timberY + 0.34]) box(centre, y, railZ + 0.12, 3.38, 0.18, 0.18, wood);
+    cylinderBetween(
+      new THREE.Vector3(centre - 1.48, timberY - 0.17, railZ - 0.21),
+      new THREE.Vector3(centre + 1.52, timberY + 0.37, railZ - 0.21),
+      0.07,
+      0.07,
+      wood,
+    );
+    const cloth = new THREE.Shape();
+    cloth.moveTo(0, 0);
+    cloth.lineTo(1.02, -0.16);
+    cloth.lineTo(0.77, -0.45);
+    cloth.lineTo(1.02, -0.74);
+    cloth.lineTo(0, -0.86);
+    cloth.closePath();
+    box(centre, timberY + 1.24, railZ, 0.055, 2, 0.055, iron);
+    add(new THREE.ShapeGeometry(cloth), banner, [centre + 0.02, timberY + 2.15, railZ + 0.033]);
+  }
+}
+
+function keepWindow(kit: Kit, trim: THREE.Material, x: number, y: number, face: number, width: number) {
+  const surround = new THREE.Shape();
+  surround.moveTo(-width, -1.01);
+  surround.lineTo(width, -1.01);
+  surround.lineTo(width, 0.52);
+  surround.lineTo(0, 1.26);
+  surround.lineTo(-width, 0.52);
+  surround.closePath();
+  const opening = new THREE.Path();
+  opening.moveTo(-width + 0.17, -0.86);
+  opening.lineTo(width - 0.17, -0.86);
+  opening.lineTo(width - 0.17, 0.57);
+  opening.lineTo(0, 1.01);
+  opening.lineTo(-width + 0.17, 0.57);
+  opening.closePath();
+  surround.holes.push(opening);
+  kit.add(kit.metreUV(new THREE.ExtrudeGeometry(surround, { depth: 0.14, bevelEnabled: false })), trim, [
+    x,
+    y,
+    face + 0.009,
+  ]);
+}
+
+export function buildSquareTower(
+  kit: Kit,
+  m: PieceMaterials,
+  x: number,
+  z: number,
+  height: number,
+  size: number,
+  roof = false,
+  body: THREE.Material = m.stone,
+) {
+  const { add, box } = kit;
+  const { trim, slate, iron, dark } = m;
+  const keep = body === m.keepStone,
+    face = z + size / 2,
+    motif = Math.abs(Math.round(x * 25 + z * 7)),
+    flank = motif % 2 ? 1 : -1;
+
+  box(x, height / 2, z, size, height, size, body, true);
+  for (let n = -size / 2 + 0.34, i = 0; n <= size / 2 - 0.29; n += 1.14, i++) {
+    for (const side of [-1, 1]) {
+      const drop = (i + motif + side) % 3 ? 0.47 : 0.58;
+      if (keep || (i + motif + side) % 5 !== 0)
+        box(x + n, height - 0.73 - drop / 2, z + side * (size / 2 + 0.2), 0.39, drop, 0.4, trim);
+      box(x + side * (size / 2 + 0.2), height - 0.73 - drop / 2, z + n, 0.4, drop, 0.39, trim);
+    }
+  }
+  if (roof) {
+    // The keep's broad slate roof, smaller spires and irregular low outer towers remain separate silhouettes.
+    const rise = size * (keep ? (size >= 12 ? 0.74 : 1.02) : 0.82 + (motif % 3) * 0.1);
+    const cone = new THREE.ConeGeometry(size * 0.64, rise, 4);
+    cone.rotateY(Math.PI / 4);
+    add(cone, slate, [x, height + 0.65 + rise / 2, z]);
+    box(x, height + 0.65 + rise + 0.48, z, 0.09, 1.26, 0.09, iron);
+  }
+  box(x, 0.65, z, size + 0.8, 1.3, size + 0.8, trim, true);
+  box(x, height - 0.5, z, size + 0.5, 0.4, size + 0.5, trim);
+  box(x, height, z, size + 0.65, 0.65, size + 0.65, body);
+  for (let i = 0; i < 5; i++) {
+    const n = (i - 2) * (size / 4),
+      broken = !roof && (i + motif) % 4 === 0;
+    box(x + n, height + (broken ? 0.57 : 0.8), face, 0.85, broken ? 0.64 : 1.1, 0.85);
+    if (!broken) box(x + n, height + 1.4, face, 0.96, 0.1, 0.97, trim);
+    box(x + n, height + 0.8, z - size / 2, 0.85, 1.1, 0.85);
+    if (i > 0 && i < 4) {
+      box(x - size / 2, height + 0.8, z + n, 0.85, 1.1, 0.85);
+      box(x + size / 2, height + 0.8, z + n, 0.85, 1.1, 0.85);
+    }
+  }
+  if (keep) {
+    box(x, height * 0.49, z, size + 0.28, 0.22, size + 0.28, trim);
+    if (size >= 12) {
+      keepWindow(kit, trim, x - size / 4, height - 6.5, face, 0.63);
+      keepWindow(kit, trim, x + size / 4, height - 6.5, face, 0.63);
+      keepWindow(kit, trim, x, height - 3.4, face, 0.72);
+    } else keepWindow(kit, trim, x, 10.6, face, 0.45);
+  } else {
+    for (const [shift, y] of [
+      [flank * size * 0.18, height * 0.4],
+      [-flank * size * 0.11, height * 0.68],
+    ]) {
+      box(x + shift, y, face + 0.022, 0.23, 1.35, 0.05, dark);
+      box(x + shift, y - 0.72, face + 0.055, 0.62, 0.13, 0.16, trim);
+    }
+    box(x + flank * (size / 2 - 0.23), height * 0.43, face + 0.09, 0.35, height * 0.71, 0.18, trim);
+  }
+}
 
 /** Lab helper: collects a piece into one mesh per material. */
 export function pieceGroup(build: (kit: Kit) => void, fallback: THREE.Material) {

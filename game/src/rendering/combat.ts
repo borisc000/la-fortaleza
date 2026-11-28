@@ -1,8 +1,10 @@
 import { damageLabels, damageScale, damageTone, DAMAGE_TONES } from './damage-labels.ts';
 import type { DamageTone } from './damage-labels.ts';
 import { createBasicImpact } from './basic-impact.ts';
+import { createGuardImpact, defeatedPose, IMPACT_TIME, visuallyReacts } from './combat-feedback.ts';
 import { createHordeView } from './horde.ts';
 import * as THREE from 'three';
+import { createEnemyBodyBatch } from './enemy-body-batch.ts';
 import { WHIRLWIND, IMPETUS } from '../content/combat.ts';
 import { WARRIOR } from '../content/classes/warrior.ts';
 import type { ClassDefinition } from '../content/class-definition.ts';
@@ -10,8 +12,10 @@ import type { Combat, CombatEvent, Enemy } from '../domain/combat.ts';
 import { ELEMENTS } from '../content/elements.ts';
 import { ENEMIES, actionStats, isGroundAttack } from '../content/enemies.ts';
 import type { EnemyKind } from '../content/enemies.ts';
+import { castellanAttackPhase } from '../content/castellan-phase.ts';
 import { createCastellanWarning } from './castellan-warning.ts';
 import { type ArticulatedEnemy, buildEnemyParts, type EnemyPartCache } from './enemy-model.ts';
+import { createBlightWarning, createGuardWarning, createWardRecipients } from './support-warnings.ts';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -19,6 +23,8 @@ const ENEMY_PALETTES = {
   soldier: { bone: 0xbdb49d, iron: 0x64685d, cloth: 0x666146, dark: 0x383331 },
   archer: { bone: 0xc6beaa, iron: 0x606b70, cloth: 0x405765, dark: 0x4e3e33 },
   charger: { bone: 0xa99a7a, iron: 0x644b46, cloth: 0x77382c, dark: 0x372c27 },
+  protector: { bone: 0xd9c7a2, iron: 0x847457, cloth: 0x554b36, dark: 0x38312a },
+  caster: { bone: 0xc9b9ac, iron: 0x68504f, cloth: 0x61465c, dark: 0x3b2e34 },
   hunter: { bone: 0xc7a89a, iron: 0x694958, cloth: 0x893758, dark: 0x3a2938 },
   elite: { bone: 0xb8aa8a, iron: 0x696055, cloth: 0x7b5d39, dark: 0x41362c },
   boss: { bone: 0xc2b4ab, iron: 0x64586a, cloth: 0x64475d, dark: 0x322937 },
@@ -27,9 +33,36 @@ const CROSSBOW_SUPPORT = new THREE.Quaternion().setFromUnitVectors(
   new THREE.Vector3(-0.04, -0.55, -0.105).normalize(),
   new THREE.Vector3(0.38, -0.135, -0.41).normalize(),
 );
+const ENEMY_GLOW: Partial<Record<EnemyKind, number>> = { boss: 0xd3a9fb, hunter: 0xff789d, caster: 0xffabae };
+
+function hostileLaneGeometry(charge: boolean) {
+  const shapes: THREE.Shape[] = [];
+  const addShape = (...points: readonly [number, number][]) => {
+    shapes.push(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))));
+  };
+  if (charge) {
+    for (const side of [-1, 1])
+      addShape([side * 0.5, -0.5], [side * 0.39, -0.5], [side * 0.39, 0.5], [side * 0.5, 0.5]);
+    for (const y of [-0.25, 0, 0.25])
+      addShape(
+        [-0.31, y - 0.045],
+        [0, y + 0.025],
+        [0.31, y - 0.045],
+        [0.31, y - 0.01],
+        [0, y + 0.06],
+        [-0.31, y - 0.01],
+      );
+  } else {
+    for (let index = 0; index < 10; index++) {
+      const start = -0.5 + index * 0.1;
+      addShape([-0.5, start], [0.5, start], [0.5, start + 0.064], [-0.5, start + 0.064]);
+    }
+  }
+  return new THREE.ShapeGeometry(shapes);
+}
 
 /** Reuse the merged geometry within a fight. Each actor owns its hit and spawn materials. */
-function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
+function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, exteriorWarningLanes = false) {
   const stats = ENEMIES[kind];
   const model = kind === 'hunter' ? 'charger' : kind;
   let parts = cache.get(model);
@@ -53,7 +86,7 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
   const cloth = new THREE.MeshStandardMaterial({ color: tint.cloth, vertexColors: true, roughness: 0.96 });
   const dark = new THREE.MeshStandardMaterial({ color: tint.dark, vertexColors: true, roughness: 0.89 });
   const glow = new THREE.MeshBasicMaterial({
-    color: kind === 'boss' ? 0xd3a9fb : kind === 'hunter' ? 0xff789d : 0xffc76b,
+    color: ENEMY_GLOW[kind] ?? 0xffc76b,
     vertexColors: true,
   });
   const materials = [bone, iron, cloth, dark];
@@ -71,12 +104,13 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
     arms.push(arm);
   }
   const slots = { body, leg0: legs[0], leg1: legs[1], arm0: arms[0], arm1: arms[1] };
-  for (const { slot, material, geometry } of parts) {
+  const bodyParts = parts.map(({ slot, material, geometry }) => {
     const m = new THREE.Mesh(geometry, lookup[material]);
     m.castShadow = material !== 'glow';
     m.receiveShadow = material !== 'glow';
     slots[slot].add(m);
-  }
+    return m;
+  });
   const mesh = (
     parent: THREE.Group,
     geometry: THREE.BufferGeometry,
@@ -102,8 +136,9 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  const melee = actionStats(kind);
   const warning = new THREE.Mesh(
-    new THREE.RingGeometry(0.18, stats.range + 0.4, 32, 1, Math.PI / 2 - stats.arc / 2, stats.arc),
+    new THREE.RingGeometry(0.18, melee.range + 0.4, 32, 1, Math.PI / 2 - melee.arc / 2, melee.arc),
     warningMat,
   );
   warning.rotation.x = -Math.PI / 2;
@@ -113,7 +148,12 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
   circle.rotation.x = -Math.PI / 2;
   circle.position.y = 0.045;
   root.add(circle);
-  const lane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), warningMat);
+  const chargeLane = kind === 'charger' || kind === 'hunter' || kind === 'boss';
+  const patternedLane = exteriorWarningLanes && (kind === 'archer' || chargeLane);
+  const lane = new THREE.Mesh(
+    patternedLane ? hostileLaneGeometry(chargeLane) : new THREE.PlaneGeometry(1, 1),
+    warningMat,
+  );
   lane.rotation.x = -Math.PI / 2;
   lane.position.y = 0.05;
   root.add(lane);
@@ -121,16 +161,22 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
   fan.rotation.x = -Math.PI / 2;
   fan.position.y = 0.04;
   root.add(fan);
-  const groundWarning = kind === 'boss' ? createCastellanWarning(root) : undefined;
+  const groundWarning =
+    kind === 'boss' ? createCastellanWarning(root) : kind === 'caster' ? createBlightWarning(root) : undefined;
+  const guardWarning = kind === 'protector' ? createGuardWarning(root) : undefined;
+  const bossWarning = kind === 'boss';
   const spawnMaterial = new THREE.MeshBasicMaterial({
-    color: 0xcbd4b3,
+    color: bossWarning ? 0xdac4ff : 0xcbd4b3,
     transparent: true,
-    opacity: 0.65,
+    opacity: bossWarning ? 0.92 : 0.65,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   for (const signal of [warning, circle, lane, fan]) signal.renderOrder = 12;
-  const spawnRing = new THREE.Mesh(new THREE.RingGeometry(0.48, 0.57, 32), spawnMaterial);
+  const spawnRing = new THREE.Mesh(
+    new THREE.RingGeometry(bossWarning ? 0.96 : 0.48, bossWarning ? 1.13 : 0.57, 32),
+    spawnMaterial,
+  );
   spawnRing.rotation.x = -Math.PI / 2;
   spawnRing.position.y = 0.05;
   root.add(spawnRing);
@@ -144,7 +190,18 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
   let stride = 0;
   return {
     root,
-    update(enemy: Enemy, dt: number, flash: number, selected: boolean, camera: THREE.Camera) {
+    body,
+    bodyParts,
+    emissionMaterial: bone,
+    update(
+      enemy: Enemy,
+      dt: number,
+      flash: number,
+      selected: boolean,
+      camera: THREE.Camera,
+      reducedMotion: boolean,
+      settled: boolean,
+    ) {
       stride += Math.min(enemy.speed, 3) * dt * 3;
       const swing = Math.sin(stride) * Math.min(1, enemy.speed / 1.5);
       const attack = enemy.attack,
@@ -157,9 +214,11 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
         arms[0].position.x = -0.25;
         arms[1].position.x = 0.25;
       }
-      body.rotation.z = enemy.dead ? Math.PI / 2 : 0;
-      body.position.y = enemy.dead ? 0.08 : 0;
-      body.rotation.x = enemy.dead ? 0 : 0.1;
+      const fate = enemy.dead ? defeatedPose(enemy.deathAge, enemy.retired, reducedMotion, settled) : undefined;
+      body.rotation.z = fate?.roll ?? 0;
+      body.position.y = fate?.lift ?? 0;
+      body.rotation.x = fate?.pitch ?? 0.1;
+      body.scale.setScalar(stats.scale * (fate?.scale ?? 1));
       if (attack && !enemy.dead) {
         const a = attack.age;
         const progress = THREE.MathUtils.clamp((a - data.windup) / data.active, 0, 1);
@@ -181,6 +240,20 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
         } else if (attack.action === 'slam') {
           arms[1].rotation.x = a < data.windup ? -2.7 : 0.5;
           arms[0].rotation.x = arms[1].rotation.x;
+        } else if (attack.action === 'guard') {
+          const brace =
+            THREE.MathUtils.smoothstep(a, 0, data.windup) *
+            (1 - THREE.MathUtils.smoothstep(a, data.windup + data.active, data.duration));
+          arms[0].rotation.set(-0.17 + 0.77 * brace, 0.18 * brace, -0.19 * brace);
+          arms[1].rotation.set(0.49 * brace, -0.15 * brace, -0.13 * brace);
+          body.rotation.x -= 0.06 * brace;
+        } else if (attack.action === 'blight') {
+          const lift =
+            THREE.MathUtils.smoothstep(a, 0, 0.42) *
+            (1 - THREE.MathUtils.smoothstep(a, data.windup + data.active, data.duration));
+          arms[0].rotation.set((0.7 + 0.23 * progress) * lift, 0.1 * lift, -0.44 * lift);
+          arms[1].rotation.set((0.54 - 0.31 * progress) * lift, -0.07 * lift, 0.25 * lift);
+          body.rotation.x += 0.06 * progress * lift;
         } else if (isGroundAttack(attack.action)) {
           const lift = THREE.MathUtils.smoothstep(a, 0, 0.35);
           arms[0].rotation.set(-2.3 * lift + 1.9 * progress, 0, -0.32 * lift);
@@ -190,9 +263,20 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
           arms[0].rotation.x = -0.5;
         }
       }
-      root.visible = !enemy.dead || enemy.deathAge < 1.6;
-      spawnRing.visible = enemy.spawnRemaining > 0;
-      spawnRing.scale.setScalar(1 + enemy.spawnRemaining * 0.5);
+      if (kind === 'boss' && attack && !enemy.dead) {
+        const phase = castellanAttackPhase(attack);
+        if (phase === 'recovery' || phase === 'interrupted') {
+          const remaining = 1 - THREE.MathUtils.smoothstep(attack.age, data.windup + data.active, data.duration);
+          body.rotation.x = 0.1 - remaining * (phase === 'interrupted' ? 0.46 : 0.33);
+          body.position.y = -0.08 * remaining;
+          arms[0].rotation.set(0.24 * remaining, 0, -0.3 * remaining);
+          arms[1].rotation.set(0.63 * remaining, 0, 0.2 * remaining);
+        }
+      }
+      if (!enemy.dead && !attack && !reducedMotion) body.rotation.x += 0.09 * flash;
+      root.visible = fate?.visible ?? true;
+      spawnRing.visible = !enemy.dead && enemy.spawnRemaining > 0;
+      spawnRing.scale.setScalar(1 + enemy.spawnRemaining * (bossWarning ? 0.17 : 0.5));
       const preparing = !!attack && attack.age < data.windup;
       const showing = !enemy.dead && !!attack && attack.age < data.windup + data.active;
       warning.visible = showing && (!attack?.action || attack.action === 'melee');
@@ -204,10 +288,19 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
       lane.position.z = -length / 2;
       fan.visible = !enemy.dead && preparing && attack?.action === 'volley';
       groundWarning?.update(enemy.dead ? undefined : attack);
+      guardWarning?.update(enemy.dead ? undefined : attack);
       warningMat.color.set(
         !preparing ? 0xbd4435 : attack?.action === 'shot' || attack?.action === 'volley' ? 0x80c7dc : 0xc68032,
       );
       warningMat.opacity = preparing ? 0.2 + (0.3 * attack!.age) / data.windup : 0.45;
+      if (kind === 'boss' && fan.visible) {
+        warningMat.color.set(0xff806f);
+        warningMat.opacity = 0.35 + (0.29 * attack!.age) / data.windup;
+      }
+      if (patternedLane && lane.visible) {
+        warningMat.color.set(chargeLane ? 0xff7350 : 0xff8479);
+        warningMat.opacity = 0.62 + (0.2 * attack!.age) / data.windup;
+      }
       bar.visible =
         !enemy.dead &&
         (selected ||
@@ -227,11 +320,13 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>) {
         material.transparent = enemy.spawnRemaining > 0;
         material.opacity = enemy.spawnRemaining > 0 ? 0.3 : 1;
         material.emissive.set(flash > 0 ? 0xa54c28 : enemy.burn ? 0xd95b16 : 0x206c8a);
-        material.emissiveIntensity = flash > 0 ? flash * 2 : enemy.burn || enemy.wetRemaining > 0 ? 0.35 : 0;
+        material.emissiveIntensity =
+          flash > 0 ? flash * (reducedMotion ? 0.18 : 0.72) : enemy.burn || enemy.wetRemaining > 0 ? 0.35 : 0;
       }
     },
     dispose() {
       groundWarning?.dispose();
+      guardWarning?.dispose();
       [...materials, glow, warningMat, spawnMaterial, backMaterial, hpMaterial].forEach(m => m.dispose());
       [warning, circle, lane, fan, spawnRing].forEach(m => m.geometry.dispose());
     },
@@ -252,13 +347,21 @@ export function createEnemyModelPreview(kind: ArticulatedEnemy) {
   };
 }
 
-export function createCombatView(scene: THREE.Scene, definition: ClassDefinition = WARRIOR, showEnemies = true) {
+export function createCombatView(
+  scene: THREE.Scene,
+  definition: ClassDefinition = WARRIOR,
+  showEnemies = true,
+  exteriorWarningLanes = false,
+) {
   const root = new THREE.Group();
   scene.add(root);
   const horde = createHordeView(root);
+  const wards = showEnemies ? createWardRecipients(root) : undefined;
   const basicImpact = createBasicImpact(definition.id);
-  root.add(basicImpact.mesh);
+  const guardImpact = createGuardImpact();
+  root.add(basicImpact.mesh, guardImpact.root);
   const partCache: EnemyPartCache = new Map();
+  const bodyBatches = new Map<Enemy['kind'], ReturnType<typeof createEnemyBodyBatch>>();
   const enemies = new Map<number, ReturnType<typeof skeleton>>();
   const flashes = new Map<number, number>();
   const numbers: Array<{ sprite: THREE.Sprite; age: number; size: number; drift: number }> = [];
@@ -356,12 +459,14 @@ export function createCombatView(scene: THREE.Scene, definition: ClassDefinition
   }
   return {
     events(events: CombatEvent[], time: number) {
-      for (const event of events)
-        if (event.type === 'hit') {
+      for (const event of events) {
+        guardImpact.event(event, time);
+        if (visuallyReacts(event)) {
           basicImpact.hit(event, time);
-          flashes.set(event.target, 0.16);
+          flashes.set(event.target, IMPACT_TIME);
           if (event.target === 0) damageFlash = 0.28;
         }
+      }
       for (const event of damageLabels(events)) {
         if (numbers.length >= 24) {
           const old = numbers.shift()!;
@@ -385,9 +490,19 @@ export function createCombatView(scene: THREE.Scene, definition: ClassDefinition
         numbers.push({ sprite, age: 0, size, drift });
       }
     },
-    update(combat: Combat, hero: THREE.Vector3, camera: THREE.Camera, alpha: number, dt: number) {
-      basicImpact.update(camera, combat.time);
-      if (showEnemies) horde.update(combat.enemies, alpha, combat.time);
+    update(
+      combat: Combat,
+      hero: THREE.Vector3,
+      camera: THREE.Camera,
+      alpha: number,
+      dt: number,
+      reducedMotion = false,
+    ) {
+      basicImpact.update(camera, combat.time, reducedMotion);
+      guardImpact.update(hero, camera, combat.time, reducedMotion);
+      const settled = combat.status !== 'running';
+      if (showEnemies) horde.update(combat.enemies, alpha, combat.time, reducedMotion, settled, flashes);
+      wards?.update(combat.enemies, alpha);
       const existing = new Set(combat.enemies.map(e => e.id));
       for (const [id, view] of enemies)
         if (!existing.has(id)) {
@@ -400,11 +515,12 @@ export function createCombatView(scene: THREE.Scene, definition: ClassDefinition
         else flashes.set(id, time - dt);
       }
       damageFlash = Math.max(0, damageFlash - dt);
+      for (const batch of bodyBatches.values()) batch.reset();
       for (const enemy of showEnemies ? combat.enemies : []) {
         if (enemy.kind === 'thrall') continue;
         let view = enemies.get(enemy.id);
         if (!view) {
-          view = skeleton(partCache, enemy.kind);
+          view = skeleton(partCache, enemy.kind, exteriorWarningLanes);
           enemies.set(enemy.id, view);
           root.add(view.root);
         }
@@ -414,19 +530,49 @@ export function createCombatView(scene: THREE.Scene, definition: ClassDefinition
           THREE.MathUtils.lerp(enemy.previous.z, enemy.z, alpha),
         );
         view.root.rotation.y = enemy.attack?.yaw ?? enemy.yaw;
-        view.update(enemy, dt, (flashes.get(enemy.id) ?? 0) / 0.16, combat.targetId === enemy.id, camera);
+        view.update(
+          enemy,
+          dt,
+          (flashes.get(enemy.id) ?? 0) / IMPACT_TIME,
+          combat.targetId === enemy.id,
+          camera,
+          reducedMotion,
+          settled,
+        );
+        // The major enemies and translucent arrivals retain their individual render ordering.
+        if (exteriorWarningLanes && enemy.kind !== 'boss' && enemy.kind !== 'elite' && enemy.kind !== 'hunter') {
+          let instanced = false;
+          if (view.root.visible && enemy.spawnRemaining <= 0) {
+            let batch = bodyBatches.get(enemy.kind);
+            if (!batch) {
+              batch = createEnemyBodyBatch(root, view.bodyParts);
+              bodyBatches.set(enemy.kind, batch);
+            }
+            instanced = batch.add(view.body, view.bodyParts, view.emissionMaterial);
+          }
+          view.body.visible = !instanced;
+        }
       }
+      for (const batch of bodyBatches.values()) batch.flush();
       for (let i = numbers.length - 1; i >= 0; i--) {
         const item = numbers[i];
         item.age += dt;
         // Pop in, settle, then rise while fading.
-        const pop =
-          item.age < 0.08 ? 0.5 + (item.age / 0.08) * 0.8 : item.age < 0.18 ? 1.3 - ((item.age - 0.08) / 0.1) * 0.3 : 1;
+        const pop = reducedMotion
+          ? 1
+          : item.age < 0.08
+            ? 0.5 + (item.age / 0.08) * 0.8
+            : item.age < 0.18
+              ? 1.3 - ((item.age - 0.08) / 0.1) * 0.3
+              : 1;
+        const duration = reducedMotion ? 0.62 : 0.9;
         item.sprite.scale.set(item.size * pop, item.size * pop * 0.5, 1);
-        item.sprite.position.y += dt * Math.max(0.2, 1.5 - item.age * 1.4);
-        item.sprite.position.x += item.drift * dt * 0.3;
-        item.sprite.material.opacity = Math.max(0, Math.min(1, (0.9 - item.age) / 0.35));
-        if (item.age >= 0.9) {
+        if (!reducedMotion) {
+          item.sprite.position.y += dt * Math.max(0.2, 1.5 - item.age * 1.4);
+          item.sprite.position.x += item.drift * dt * 0.3;
+        }
+        item.sprite.material.opacity = Math.max(0, Math.min(1, (duration - item.age) / 0.35));
+        if (item.age >= duration) {
           root.remove(item.sprite);
           item.sprite.material.dispose();
           numbers.splice(i, 1);
@@ -495,17 +641,23 @@ export function createCombatView(scene: THREE.Scene, definition: ClassDefinition
         pulse.scale.setScalar(0.72 + pulsePhase * 0.28);
         pulseMaterial.opacity = 0.32 * (1 - pulsePhase);
       }
-      return { damageFlash: damageFlash / 0.28, heroFlash: (flashes.get(0) ?? 0) / 0.16 };
+      return {
+        damageFlash: damageFlash / 0.28,
+        heroFlash: ((flashes.get(0) ?? 0) / IMPACT_TIME) * (reducedMotion ? 0.16 : 0.82),
+      };
     },
     reset() {
       basicImpact.reset();
+      guardImpact.reset();
       horde.reset();
+      wards?.reset();
       clearNumbers();
       flashes.clear();
       damageFlash = 0;
       slash.visible = false;
       spinRoot.visible = false;
       bladeTrace.visible = false;
+      for (const batch of bodyBatches.values()) batch.reset();
       for (const enemy of enemies.values()) {
         root.remove(enemy.root);
         enemy.dispose();
@@ -515,7 +667,11 @@ export function createCombatView(scene: THREE.Scene, definition: ClassDefinition
     dispose() {
       this.reset();
       basicImpact.dispose();
+      guardImpact.dispose();
       horde.dispose();
+      wards?.dispose();
+      for (const batch of bodyBatches.values()) batch.dispose();
+      bodyBatches.clear();
       scene.remove(root);
       for (const parts of partCache.values()) for (const { geometry } of parts) geometry.dispose();
       partCache.clear();

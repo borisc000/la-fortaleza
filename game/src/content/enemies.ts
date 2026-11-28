@@ -1,5 +1,13 @@
 import { SOLDIER } from './combat.ts';
-export type EnemyKind = 'thrall' | 'soldier' | 'archer' | 'charger' | 'hunter' | 'elite' | 'boss';
+export const NORMAL_ENEMY_KINDS = ['thrall', 'soldier', 'archer', 'charger', 'protector', 'caster'] as const;
+export type NormalEnemyKind = (typeof NORMAL_ENEMY_KINDS)[number];
+export type EnemyKind = NormalEnemyKind | 'hunter' | 'elite' | 'boss';
+export function isNormalEnemy(kind?: EnemyKind): kind is NormalEnemyKind {
+  return NORMAL_ENEMY_KINDS.some(normal => normal === kind);
+}
+export function bearsMasteryCore(kind: EnemyKind) {
+  return kind === 'elite' || kind === 'hunter';
+}
 export const ENEMIES = {
   thrall: {
     ...SOLDIER,
@@ -45,6 +53,34 @@ export const ENEMIES = {
     essence: 1,
     scale: 1.1,
     color: 0x653d31,
+  },
+  protector: {
+    ...SOLDIER,
+    name: 'Custodio del cerco',
+    hp: 66,
+    armor: 10,
+    speed: 1.95,
+    damage: 10,
+    windup: 0.72,
+    duration: 1.24,
+    cooldown: 1.9,
+    push: 0.8,
+    slow: 0.95,
+    essence: 2,
+    scale: 1.08,
+    color: 0x776740,
+  },
+  caster: {
+    ...SOLDIER,
+    name: 'Oficiante de ceniza',
+    hp: 38,
+    speed: 1.76,
+    damage: 12,
+    push: 1,
+    slow: 1,
+    essence: 2,
+    scale: 1,
+    color: 0x644763,
   },
   hunter: {
     ...SOLDIER,
@@ -104,7 +140,7 @@ export const ENEMIES = {
     color: 0x503953,
   },
 } as const;
-export type EnemyAction = 'melee' | 'shot' | 'charge' | 'slam' | 'volley' | 'rupture' | 'edict';
+export type EnemyAction = 'melee' | 'shot' | 'charge' | 'slam' | 'volley' | 'rupture' | 'edict' | 'guard' | 'blight';
 export const BOSS_ROTATION = ['melee', 'slam', 'volley', 'rupture', 'edict', 'charge'] as const;
 export const BOSS_FURY = { healthFraction: 0.5, speedMultiplier: 1.22, cooldownMultiplier: 0.8 } as const;
 export const BOSS_ATTACK_CUES: Partial<Record<EnemyAction, { name: string; instruction: string }>> = {
@@ -115,14 +151,48 @@ export const BOSS_ATTACK_CUES: Partial<Record<EnemyAction, { name: string; instr
   rupture: { name: 'Ruptura del suelo', instruction: 'Sal del círculo rojo' },
   edict: { name: 'Edicto del vacío', instruction: 'Quédate dentro del anillo turquesa' },
 };
+export const HUNTER_ATTACK_CUES: Partial<Record<EnemyAction, { name: string; instruction: string }>> = {
+  melee: { name: 'Barrido del Verdugo', instruction: 'Sal del arco' },
+  charge: { name: 'Embestida de caza', instruction: 'Sal de la franja hacia un lado' },
+};
 const CHARGE = { active: 0.65, range: 6.5 } as const;
 export const BOLT = { speed: 7.5, radius: 0.13, lifetime: 3.5, cap: 100 } as const;
-export function isGroundAttack(action?: EnemyAction): action is 'rupture' | 'edict' {
-  return action === 'rupture' || action === 'edict';
+export const PROTECTOR_WARD = {
+  heroRange: 12,
+  range: 3.35,
+  damageFactor: 0.68,
+  windup: 0.75,
+  active: 1.8,
+  duration: 3.15,
+  cooldown: 5.8,
+} as const;
+export const CASTER_BLIGHT = {
+  castRange: 11.5,
+  holdDistance: 7.2,
+  retreatDistance: 3.8,
+  simultaneous: 2,
+  range: 2.25,
+  windup: 1.3,
+  active: 0.24,
+  duration: 2.55,
+  cooldown: 4.9,
+} as const;
+export function isGroundAttack(action?: EnemyAction): action is 'rupture' | 'edict' | 'blight' {
+  return action === 'rupture' || action === 'edict' || action === 'blight';
 }
 
 export function actionStats(kind: EnemyKind, action: EnemyAction = 'melee') {
   const base = ENEMIES[kind];
+  if (kind === 'hunter' && action === 'melee')
+    return {
+      windup: 0.78,
+      active: 0.18,
+      duration: 1.52,
+      cooldown: 2.3,
+      range: 2.2,
+      damage: 16,
+      arc: (Math.PI * 2) / 3,
+    };
   if (action === 'charge' && kind === 'boss')
     return { windup: 1.05, active: 0.92, duration: 2.55, cooldown: 3.2, range: 16.4, damage: 25, arc: 0 };
   if (action === 'charge')
@@ -150,6 +220,26 @@ export function actionStats(kind: EnemyKind, action: EnemyAction = 'melee') {
     return { windup: 1.45, active: 0.3, duration: 2.5, cooldown: 3.1, range: 3.25, damage: 23, arc: 0 };
   if (action === 'edict')
     return { windup: 1.55, active: 0.3, duration: 2.6, cooldown: 3.2, range: 2.65, damage: 26, arc: 0 };
+  if (action === 'guard')
+    return {
+      windup: PROTECTOR_WARD.windup,
+      active: PROTECTOR_WARD.active,
+      duration: PROTECTOR_WARD.duration,
+      cooldown: PROTECTOR_WARD.cooldown,
+      range: PROTECTOR_WARD.range,
+      damage: 0,
+      arc: Math.PI * 2,
+    };
+  if (action === 'blight')
+    return {
+      windup: CASTER_BLIGHT.windup,
+      active: CASTER_BLIGHT.active,
+      duration: CASTER_BLIGHT.duration,
+      cooldown: CASTER_BLIGHT.cooldown,
+      range: CASTER_BLIGHT.range,
+      damage: ENEMIES.caster.damage,
+      arc: 0,
+    };
   return {
     windup: base.windup,
     active: base.active,

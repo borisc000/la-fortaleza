@@ -28,12 +28,15 @@ export function createEssenceView(scene: THREE.Scene) {
         }
       for (const drop of essence) {
         let mesh = drops.get(drop.id);
+        const appearance = drop.core ? coreMaterial : material;
+        const scale = drop.core ? 2 : 1;
         if (!mesh) {
-          mesh = new THREE.Mesh(geometry, drop.core ? coreMaterial : material);
-          mesh.scale.setScalar(drop.core ? 2 : 1);
+          mesh = new THREE.Mesh(geometry, appearance);
           root.add(mesh);
           drops.set(drop.id, mesh);
         }
+        if (mesh.material !== appearance) mesh.material = appearance;
+        if (mesh.scale.x !== scale) mesh.scale.setScalar(scale);
         mesh.position.set(drop.x, 0.38 + Math.sin(time * 3 + drop.id) * 0.08, drop.z);
         mesh.rotation.y = time + drop.id;
       }

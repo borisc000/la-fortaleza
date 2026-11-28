@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { defeatedPose, IMPACT_TIME } from './combat-feedback.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Enemy } from '../domain/combat.ts';
 import { CAMPAIGN } from '../content/campaign.ts';
@@ -370,8 +371,16 @@ export function createHordeView(parent: THREE.Group) {
   spawns.renderOrder = 11;
   const transform = new THREE.Object3D(),
     color = new THREE.Color();
+  const contact = new THREE.Color(0xd39c86);
   return {
-    update(enemies: readonly Enemy[], alpha: number, time: number) {
+    update(
+      enemies: readonly Enemy[],
+      alpha: number,
+      time: number,
+      reducedMotion = false,
+      settled = false,
+      flashes?: ReadonlyMap<number, number>,
+    ) {
       let count = 0,
         attacking = 0,
         appearing = 0;
@@ -384,18 +393,41 @@ export function createHordeView(parent: THREE.Group) {
             : Math.sin(time * 9 + e.id) * 0.025 * Math.min(1, e.speed),
           THREE.MathUtils.lerp(e.previous.z, e.z, alpha),
         );
-        transform.rotation.set(0, e.attack?.yaw ?? e.yaw, 0);
+        const melee = ENEMIES.thrall;
+        const phase = e.attack?.age;
+        const pitch =
+          phase !== undefined && phase < melee.windup + melee.active
+            ? phase < melee.windup
+              ? 0.1 * THREE.MathUtils.smoothstep(phase, 0, melee.windup)
+              : -0.19
+            : -0.045 * Math.min(1, e.speed);
+        transform.rotation.set(pitch, e.attack?.yaw ?? e.yaw, 0);
         transform.scale.setScalar(0.93 + ((e.id * 37) % 15) / 100);
         transform.updateMatrix();
         bodies.setMatrixAt(count, transform.matrix);
         color.setHex(e.burn ? 0xe18a55 : e.wetRemaining > 0 ? 0x86b9c4 : e.hp < e.maxHp ? 0xc0ac90 : 0xffffff);
+        color.lerp(contact, ((flashes?.get(e.id) ?? 0) / IMPACT_TIME) * (reducedMotion ? 0.08 : 0.28));
         bodies.setColorAt(count++, color);
         transform.position.y = 0.055;
+        transform.rotation.set(0, e.attack?.yaw ?? e.yaw, 0);
         transform.scale.setScalar(1);
         transform.updateMatrix();
         if (e.spawnRemaining > 0) spawns.setMatrixAt(appearing++, transform.matrix);
         else if (e.attack && e.attack.age <= ENEMIES.thrall.windup + ENEMIES.thrall.active)
           warnings.setMatrixAt(attacking++, transform.matrix);
+      }
+      // The living pack always takes precedence within the existing instance budget.
+      for (const e of enemies) {
+        if (count >= CAMPAIGN.maxEnemies) break;
+        if (e.kind !== 'thrall' || !e.dead) continue;
+        const fate = defeatedPose(e.deathAge, e.retired, reducedMotion, settled);
+        if (!fate.visible) continue;
+        transform.position.set(e.x, fate.lift, e.z);
+        transform.rotation.set(fate.pitch, e.yaw, fate.roll);
+        transform.scale.setScalar(fate.scale * (0.93 + ((e.id * 37) % 15) / 100));
+        transform.updateMatrix();
+        bodies.setMatrixAt(count, transform.matrix);
+        bodies.setColorAt(count++, color.setHex(e.retired ? 0x797f76 : 0xab9588));
       }
       bodies.count = count;
       warnings.count = attacking;

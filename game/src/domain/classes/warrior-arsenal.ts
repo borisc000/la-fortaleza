@@ -213,23 +213,35 @@ export class WarriorArsenal implements HeroKit {
       const remaining = this.clock.remaining(skill.id);
       // Only the hammer needs a target preview during the last part of its cooldown.
       if (remaining > 0 && (skill.id !== 'warrior:war-hammer' || remaining > 0.24)) continue;
-      const p = parameters(skill, this.stats),
-        enemies = nearby(
-          hero,
-          p.id === 'retaliation' ? 8 : p.id === 'war-banner' ? 12 : p.id === 'war-hammer' ? p.radius + 3.5 : p.radius,
-        ).sort((a, b) => Math.hypot(a.x - hero.x, a.z - hero.z) - Math.hypot(b.x - hero.x, b.z - hero.z));
-      if (!enemies.length) continue;
+      const p = parameters(skill, this.stats);
       let duration = p.duration;
       const actual = { ...p };
       if (p.id === 'whirlwind') {
         const extra = c.loadout.mastery && c.loadout.element === 'fire' ? 2 : 0;
-        duration += extra * 0.4 + (skill.finisher === 0 ? 1.2 : 0);
+        duration += extra * K.whirlwind.interval + (skill.finisher === 0 ? 1.2 : 0);
         actual.radius = Math.min(
-          2.6 * 1.8,
+          K.whirlwind.radius * 1.8,
           p.radius *
-            (c.loadout.mastery ? (c.loadout.element === 'water' ? 1.2 : c.loadout.element === 'air' ? 1.25 : 1) : 1),
+            (c.loadout.mastery
+              ? c.loadout.element === 'water'
+                ? K.mastery.waterRadiusMultiplier
+                : c.loadout.element === 'air'
+                  ? K.air.masteryRadius
+                  : 1
+              : 1),
         );
       }
+      const enemies = nearby(
+        hero,
+        p.id === 'retaliation'
+          ? 8
+          : p.id === 'war-banner'
+            ? 12
+            : p.id === 'war-hammer'
+              ? p.radius + 3.5
+              : actual.radius,
+      ).sort((a, b) => Math.hypot(a.x - hero.x, a.z - hero.z) - Math.hypot(b.x - hero.x, b.z - hero.z));
+      if (!enemies.length) continue;
       if (p.id === 'war-hammer') {
         if (remaining > 0 && remaining <= 0.24 && !this.actions.some(a => a.skill.id === skill.id)) {
           const yaw = Math.atan2(hero.x - enemies[0].x, hero.z - enemies[0].z);
@@ -302,8 +314,10 @@ export class WarriorArsenal implements HeroKit {
           const derived = a.pulses >= original;
           a.pulses++;
           ring(a, hero, derived ? 0.5 : 1, derived);
-          if (!derived && a.loadout.element === 'earth' && a.loadout.mastery && a.pulses % 2 === 0)
-            for (const e of nearby(hero, 3.2)) hit(a, e, 8, false, hero, 'quake');
+          if (!derived && a.loadout.element === 'earth' && a.loadout.mastery && a.pulses % 2 === 0) {
+            c.emit('quake', 0, K.earth.quakeRadius, hero, 'quake', a.id);
+            for (const e of nearby(hero, K.earth.quakeRadius)) hit(a, e, K.earth.quakeDamage, false, hero, 'quake');
+          }
         }
         this.state.area = {
           id: a.id,

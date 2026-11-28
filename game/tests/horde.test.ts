@@ -97,6 +97,9 @@ test('one hundred weak bodies and warnings use three shared meshes and reset wit
   assert.equal((root.children[2] as THREE.InstancedMesh).count, 100);
   c.enemies[0].dead = true;
   view.update(c.enemies, 1, 0);
+  assert.equal((root.children[0] as THREE.InstancedMesh).count, 100);
+  c.enemies[0].deathAge = 2;
+  view.update(c.enemies, 1, 0);
   assert.equal((root.children[0] as THREE.InstancedMesh).count, 99);
   view.reset();
   for (const child of root.children) assert.equal((child as THREE.InstancedMesh).count, 0);

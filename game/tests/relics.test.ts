@@ -17,6 +17,7 @@ import { secondaryEffects, primaryEffectDamage } from '../src/domain/secondary-e
 import { ENEMIES } from '../src/content/enemies.ts';
 import { createElementView } from '../src/rendering/elements.ts';
 import { affinitySummary, relicSummary } from '../src/app/relics.ts';
+import { masteryStatus } from '../src/ui/build-summary.ts';
 
 const bounds = { minX: -15, maxX: 42, minZ: -15, maxZ: 42 },
   hero = { x: 0, z: 0, yaw: 0 };
@@ -451,7 +452,8 @@ test('HUD summary and secondary aura show two affinities but only one mastery', 
   p.mastery = true;
   p.equipRelic('relic_tide');
   assert.ok(affinitySummary(p).includes('Agua II de apoyo'));
-  assert.ok(affinitySummary(p).includes('Maestría principal'));
+  assert.equal(masteryStatus(p, p.definition).name, 'Falla tectónica');
+  assert.equal(masteryStatus(p, p.definition).state, 'active');
   assert.ok(relicSummary(p).includes('Perla'));
   const c = new Combat(bounds, [], [], false);
   c.loadout = p.loadout;
@@ -459,10 +461,14 @@ test('HUD summary and secondary aura show two affinities but only one mastery', 
     view = createElementView(scene);
   view.update(c, new THREE.Vector3(), 1, dt);
   const aura = scene.getObjectByName('Afinidad de apoyo') as THREE.Mesh;
+  const motif = scene.getObjectByName('Maestría elemental')!;
+  assert.equal(scene.getObjectsByProperty('name', 'Maestría elemental').length, 1);
+  assert.equal(motif.visible, true);
   assert.equal(aura.visible, true);
   assert.equal((aura.material as THREE.MeshBasicMaterial).color.getHex(), ELEMENTS.water.color);
   view.reset();
   assert.equal(aura.visible, false);
+  assert.equal(motif.visible, false);
   view.dispose();
   assert.equal(scene.children.length, 0);
 });

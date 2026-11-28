@@ -2,13 +2,17 @@ import type { EnemyKind } from './enemies.ts';
 
 export const CAMPAIGN = {
   eliteAt: 150,
+  eliteWarning: 4,
   bossAt: 360,
   arrivalWarning: 6,
   spawnWarning: 1.5,
   maxEnemies: 100,
   corpseSeconds: 2,
   restStart: 56,
+  restLeadIn: 8,
+  restPressureFloor: 0.7,
 } as const;
+export const PORTADOR_TACTIC = 'Sal del arco del barrido y del círculo del golpe al suelo';
 export const LOCAL_HORDE = {
   minDistance: 11,
   maxDistance: 23,
@@ -18,12 +22,57 @@ export const LOCAL_HORDE = {
   replenishInterval: 2.5,
   retireDistance: 38,
   retireAfter: 8,
+  advanceTime: 0.5,
+  advanceMinSpeed: 2.4,
+  advanceTurnDot: 0.55,
+  escapeHalfWidth: 3.6,
+  escapeSlope: 0.58,
 } as const;
 export const WAVES = [
-  { at: 0, label: 'La guardia despierta', interval: 4, count: 6, archers: 0, chargers: 0, localTarget: 20 },
-  { at: 60, label: 'Fuego desde las almenas', interval: 3.5, count: 9, archers: 1, chargers: 0, localTarget: 40 },
-  { at: 150, label: 'La marcha del portador', interval: 3, count: 12, archers: 1, chargers: 1, localTarget: 60 },
-  { at: 240, label: 'El asedio de los muertos', interval: 2.5, count: 15, archers: 1, chargers: 1, localTarget: 90 },
+  {
+    at: 0,
+    label: 'La guardia despierta',
+    interval: 4,
+    count: 6,
+    archers: 0,
+    chargers: 0,
+    protectors: 0,
+    casters: 0,
+    localTarget: 20,
+  },
+  {
+    at: 60,
+    label: 'Fuego desde las almenas',
+    interval: 3.5,
+    count: 9,
+    archers: 1,
+    chargers: 0,
+    protectors: 0,
+    casters: 0,
+    localTarget: 40,
+  },
+  {
+    at: 150,
+    label: 'La marcha del portador',
+    interval: 3,
+    count: 12,
+    archers: 1,
+    chargers: 1,
+    protectors: 2,
+    casters: 0,
+    localTarget: 60,
+  },
+  {
+    at: 240,
+    label: 'El asedio de los muertos',
+    interval: 2.5,
+    count: 15,
+    archers: 1,
+    chargers: 1,
+    protectors: 3,
+    casters: 2,
+    localTarget: 90,
+  },
 ] as const;
 
 export const INCURSION_WARNING = 4;
@@ -41,8 +90,8 @@ export const INCURSIONS = [
   {
     kind: 'hunt',
     title: 'Montería del Verdugo',
-    warning: 'Se acerca el Verdugo de la ronda',
-    active: 'Esquiva la carga hacia un lado',
+    warning: 'Élite de caza · esquiva la carga · deja un núcleo de maestría',
+    active: 'Sal de la franja de carga o del arco de cerca',
     earliest: 188,
     latest: 196,
     duration: 10,

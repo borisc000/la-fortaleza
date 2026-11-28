@@ -9,6 +9,7 @@ const RADAR_COLORS: Record<string, string> = {
   chest: '#e0a050',
   fountain: '#7fc8e8',
   capture: '#a8d890',
+  altar: '#d5b2ea',
 };
 type Shape = 'dot' | 'square' | 'ring' | 'diamond';
 
@@ -64,7 +65,7 @@ export function createRadar(radar: HTMLCanvasElement, ctx: UiContext) {
     for (const object of run.exploration.objects) {
       if (!object.discovered || !Object.hasOwn(RADAR_COLORS, object.kind)) continue;
       const shape: Shape =
-        object.kind === 'shop'
+        object.kind === 'shop' || object.kind === 'altar'
           ? 'diamond'
           : object.kind === 'chest'
             ? 'square'

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadHeroModel } from './hero-model-loader.ts';
 import { ARCHER } from '../content/classes/archer.ts';
 import { createArcher as previousArcher } from './previous-archer.ts';
 
@@ -7,8 +7,7 @@ let source: THREE.Group | undefined;
 let loading: Promise<void> | undefined;
 
 export function loadArcherAsset() {
-  return (loading ??= new GLTFLoader()
-    .loadAsync(`${import.meta.env.BASE_URL}assets/models/archer-ranger.glb`)
+  return (loading ??= loadHeroModel('archer-ranger.glb')
     .then(asset => {
       source = asset.scene;
     })

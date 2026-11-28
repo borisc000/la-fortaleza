@@ -2,19 +2,27 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Assets } from './assets.ts';
 import type { Obstacle } from './collision.ts';
+import { buildCaravanWrecks, buildSiegeCamp } from './exterior-camp.ts';
+import { buildExteriorLandmarks } from './exterior-landmarks.ts';
+import { addExteriorLandscape } from './exterior-landscape.ts';
+import { buildSiegeField } from './exterior-siege.ts';
 import { createHeroView } from './hero.ts';
 import { disposeSceneMeshes } from './scene-meshes.ts';
+import { createTorchFitting, flameGeometry } from './torch-flame.ts';
 import {
   buildArrow,
   buildBarrel,
   buildCampfire,
+  buildCurtainWall,
   buildGate,
   buildLadder,
   buildRam,
   buildShield,
+  buildSquareTower,
   buildStake,
   createKit,
   createPieceMaterials,
+  EAST_CURTAIN_BAY,
   GATE,
   onDrum,
 } from './exterior-pieces.ts';
@@ -24,22 +32,29 @@ import type { ClassDefinition } from '../content/class-definition.ts';
 import { PLAY_AREA } from '../content/config.ts';
 import { EXPEDITION } from '../content/expedition.ts';
 import { LANDMARKS } from '../content/map.ts';
-import { ROUTES, routeClearance, SECTOR_SURFACES, SECTORS, sectorAt } from '../content/terrain-layout.ts';
+import {
+  ROUTES,
+  routeClearance,
+  SECTOR_SURFACES,
+  SECTOR_VEGETATION,
+  SECTORS,
+  sectorAt,
+} from '../content/terrain-layout.ts';
 
 export function createWorld(assets: Assets, definition: ClassDefinition = WARRIOR) {
   const scene = new THREE.Scene();
-  scene.background = assets.environment ?? new THREE.Color(0x89958f);
-  scene.backgroundBlurriness = 0.12;
-  scene.backgroundIntensity = 0.5;
+  scene.background = assets.environment ?? new THREE.Color(0x929995);
+  scene.backgroundBlurriness = 0.035;
+  scene.backgroundIntensity = 0.6;
   scene.environment = assets.environment ?? null;
-  scene.environmentIntensity = 0.6;
-  scene.fog = new THREE.FogExp2(0x77837f, 0.0052);
+  scene.environmentIntensity = 0.67;
+  scene.fog = new THREE.FogExp2(0x8c9590, 0.0061);
   const obstacles: Obstacle[] = [];
   const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
   // E2.2 materials: cooler, weathered stone; greyed timber; rusting iron. Soot sources are the gate torches.
   const soot = [new THREE.Vector4(), new THREE.Vector4()];
   const materials = createPieceMaterials(assets, soot);
-  const { stone, trim, keepStone, wood, iron, dark, banner, slate, bark } = materials;
+  const { stone, trim, keepStone, wood, iron, banner, bark } = materials;
   // E3.2 natural rock: the masonry texture, darker and faceted, with the same moss and lichen as the walls.
   const rockStone = weather(assets.materials.castle_wall_slates.clone(), ROCK_WEATHERING, soot);
   rockStone.color.set(0xb4b4aa);
@@ -92,15 +107,56 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
     rim: new THREE.Color(0x5d5446),
     sectors,
   });
-  damp.color.set(0x8c8273);
-  damp.roughness = 0.55;
-  const puddle = new THREE.MeshStandardMaterial({ color: 0x48524f, roughness: 0.04, metalness: 0.3 });
-  const grass = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide, vertexColors: true });
-  const distant = new THREE.MeshStandardMaterial({ color: 0x353f41, roughness: 1 });
+  damp.color.set(0xa09687);
+  damp.roughness = 0.64;
+  const puddle = new THREE.MeshStandardMaterial({
+    name: 'Exterior shallow water',
+    color: 0x323b38,
+    roughness: 0.14,
+    metalness: 0.19,
+    transparent: true,
+    depthWrite: false,
+    vertexColors: true,
+  });
+  const grass = new THREE.MeshStandardMaterial({
+    name: 'Exterior grass',
+    roughness: 1,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+  });
   // Dressing materials. Vertex colours carry the variation, so each stays one draw call.
   const soil = wearGround(mud.clone(), surfaces, { fray: 0, bomb: 1, variation: 0.8, rim: mudRim, sectors });
   soil.vertexColors = true;
   const needles = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, flatShading: true });
+  const foliageFocus = { value: new THREE.Vector3() };
+  // Let nearby crowns frame the view without masking the hero. This is the same opaque batch and shadow caster.
+  needles.onBeforeCompile = shader => {
+    shader.uniforms.foliageFocus = foliageFocus;
+    shader.vertexShader = `varying vec3 foliagePosition;
+${shader.vertexShader}`.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nfoliagePosition = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
+    shader.fragmentShader = `uniform vec3 foliageFocus;
+varying vec3 foliagePosition;
+${shader.fragmentShader}`.replace(
+      '#include <clipping_planes_fragment>',
+      `#include <clipping_planes_fragment>
+      if (foliageFocus.y > 0.0 && foliagePosition.y > 1.75) {
+        vec3 viewLine = cameraPosition - foliageFocus;
+        vec3 offset = foliagePosition - foliageFocus;
+        float along = dot(offset, viewLine) / max(dot(viewLine, viewLine), 0.0001);
+        if (along > 0.0 && along < 1.0) {
+          vec3 across = offset - along * viewLine;
+          float coverage = smoothstep(0.81, 1.96, dot(across, across));
+          if (coverage < 1.0) {
+            float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            if (coverage <= threshold) discard;
+          }
+        }
+      }`,
+    );
+  };
   const glow = new THREE.MeshBasicMaterial({ color: 0xffb45e });
   // Shared building helpers (exterior-pieces.ts): geometry is batched by material; collision feeds `obstacles`.
   const kit = createKit(
@@ -170,7 +226,7 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
     depth = PLAY_AREA.maxZ - PLAY_AREA.minZ;
   const centerX = (PLAY_AREA.minX + PLAY_AREA.maxX) / 2,
     centerZ = (PLAY_AREA.minZ + PLAY_AREA.maxZ) / 2;
-  const terrainMargin = 160; // Covers the camera's exterior view and full distant-hill footprints.
+  const terrainMargin = 160; // Covers the banks and the transition into the distant ridges.
   // The ground keeps its 4 m grid (same vertices as before E3.2 inside the clearing) and refines to 1 m across the
   // 20 m bands beyond the fences where the bank climbs.
   function gridLines(from: number, to: number, fine: readonly [number, number][]) {
@@ -240,28 +296,12 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
   for (let d = 0; d < 20; d += 2)
     for (let x = PLAY_AREA.minX - 20; x < PLAY_AREA.maxX + 20; x += 20)
       cameraSolid(x, PLAY_AREA.maxZ + d, x + 20, PLAY_AREA.maxZ + d + 2);
-  function wall(x: number, z: number, width: number, height: number, depth = 2.2) {
-    box(x, height / 2, z, width, height, depth, stone, true);
-    box(x, 0.45, z, width + 0.35, 0.9, depth + 0.45, trim, true);
-    box(x, height - 0.5, z, width + 0.25, 0.23, depth + 0.3, trim);
-    for (let n = -width / 2 + 0.55; n < width / 2; n += 1.75)
-      box(x + n, height + 0.48, z, 0.95, 0.96, depth + 0.15, stone, true);
-    // Shallow pilasters and a corbel course give the long curtain walls a rhythm; too thin to need collision.
-    if (width >= 18 && height > 6) {
-      for (let n = -width / 2 + 4.5; n < width / 2 - 2; n += 9) {
-        box(x + n, height * 0.44, z + depth / 2 + 0.2, 1.2, height * 0.88, 0.45, trim);
-        box(x + n, height * 0.9, z + depth / 2 + 0.28, 1.5, 0.3, 0.6, trim);
-      }
-      for (let n = -width / 2 + 0.6; n < width / 2; n += 1.2)
-        box(x + n, height - 0.82, z + depth / 2 + 0.16, 0.4, 0.42, 0.34, trim);
-    }
-  }
-  wall(-14, -18, 30, 7.6);
-  wall(22, -18, 30, 7.6);
-  wall(-39, -18, 20, 6.8);
-  wall(44, -18, 18, 7.1);
-  wall(-78, -18, 58, 6.8);
-  wall(81, -18, 62, 7.1);
+  buildCurtainWall(kit, materials, { x: -14, z: -18, width: 30, height: 7.6 });
+  buildCurtainWall(kit, materials, { x: 22, z: -18, width: 30, height: 7.6 });
+  buildCurtainWall(kit, materials, { x: -39, z: -18, width: 20, height: 6.8 });
+  buildCurtainWall(kit, materials, EAST_CURTAIN_BAY);
+  buildCurtainWall(kit, materials, { x: -78, z: -18, width: 58, height: 6.8 });
+  buildCurtainWall(kit, materials, { x: 81, z: -18, width: 62, height: 7.1 });
   // E2.1–E2.2 gate, built in exterior-pieces.ts: round flanking towers, recessed gatehouse, lowered portcullis
   // and timber hoarding. The world keeps the torches, the paved mouth and everything that grows around it.
   const gateX = GATE.x,
@@ -279,47 +319,17 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
       gateTowers.some(t => Math.hypot(x - t.x, z - gateTowerZ) < gateTowerFoot + 0.15)
     );
   }
-  function tower(x: number, z: number, height: number, size: number, roof = false, body: THREE.Material = stone) {
-    box(x, height / 2, z, size, height, size, body, true);
-    // Corbels under the parapet read as a shadow line from the game camera.
-    for (let n = -size / 2 + 0.35; n <= size / 2 - 0.3; n += 0.95)
-      for (const side of [-1, 1]) {
-        box(x + n, height - 0.95, z + side * (size / 2 + 0.2), 0.38, 0.5, 0.4, trim);
-        box(x + side * (size / 2 + 0.2), height - 0.95, z + n, 0.4, 0.5, 0.38, trim);
-      }
-    if (roof) {
-      const cone = new THREE.ConeGeometry(size * 0.64, size * 0.95, 4);
-      cone.rotateY(Math.PI / 4);
-      add(cone, slate, [x, height + 0.65 + size * 0.475, z]);
-      box(x, height + 0.65 + size * 0.95 + 0.5, z, 0.09, 1.3, 0.09, iron);
-    }
-    box(x, 0.65, z, size + 0.8, 1.3, size + 0.8, trim, true);
-    box(x, height - 0.5, z, size + 0.5, 0.4, size + 0.5, trim);
-    box(x, height, z, size + 0.65, 0.65, size + 0.65, body);
-    for (let n = -size / 2; n <= size / 2; n += size / 4) {
-      box(x + n, height + 0.8, z + size / 2, 0.85, 1.1, 0.85);
-      box(x + n, height + 0.8, z - size / 2, 0.85, 1.1, 0.85);
-      if (n > -size / 2 && n < size / 2) {
-        box(x - size / 2, height + 0.8, z + n, 0.85, 1.1, 0.85);
-        box(x + size / 2, height + 0.8, z + n, 0.85, 1.1, 0.85);
-      }
-    }
-    for (const y of [4.5, 7.3]) {
-      box(x, y, z + size / 2 + 0.012, 0.22, 1.4, 0.025, dark);
-      box(x, y, z + size / 2 + 0.04, 0.55, 0.13, 0.08, trim);
-    }
-  }
-  tower(-29, -20, 9, 6.5);
-  tower(35, -20, 10.4, 7, true);
-  tower(-46, -20, 10.8, 6, true);
-  tower(50, -20, 11.4, 6);
-  tower(-103, -20, 11, 6);
-  tower(107, -20, 12, 6, true);
+  buildSquareTower(kit, materials, -29, -20, 9, 6.5);
+  buildSquareTower(kit, materials, 35, -20, 10.4, 7, true);
+  buildSquareTower(kit, materials, -46, -20, 10.8, 6, true);
+  buildSquareTower(kit, materials, 50, -20, 11.4, 6);
+  buildSquareTower(kit, materials, -103, -20, 11, 6);
+  buildSquareTower(kit, materials, 107, -20, 12, 6, true);
   // Keep and inner rampart form a layered skyline beyond the inaccessible gate.
   // A cooler stone and lit windows separate it from the curtain wall in front.
-  tower(14, -38, 18, 14, true, keepStone);
-  tower(3, -39, 14, 6, true, keepStone);
-  tower(25, -39, 15, 6, true, keepStone);
+  buildSquareTower(kit, materials, 14, -38, 18, 14, true, keepStone);
+  buildSquareTower(kit, materials, 3, -39, 14, 6, true, keepStone);
+  buildSquareTower(kit, materials, 25, -39, 15, 6, true, keepStone);
   for (const [x, y] of [
     [10.5, 11.5],
     [17.5, 11.5],
@@ -329,7 +339,7 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
     box(x, y - 0.95, -30.9, 0.9, 0.16, 0.12, trim);
   }
   for (const x of [3, 25]) box(x, 10.6, -35.97, 0.32, 1.1, 0.05, glow);
-  wall(-13, -39, 27, 11);
+  buildCurtainWall(kit, materials, { x: -13, z: -39, width: 27, height: 11 });
   for (const x of [-24, -17, -10, 18, 26, 32]) {
     box(x, 2.7, -16.35, 1, 5.4, 1.5, trim, true);
     box(x, 0.4, -15.9, 1.4, 0.8, 2, stone, true);
@@ -428,15 +438,16 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
     path,
     0.008,
   );
-  function reserved(x: number, z: number, padding = 0) {
-    const point = { x, z };
+  function nearActivity(x: number, z: number, padding: number) {
     return (
-      routeClearance(point) < padding ||
       LANDMARKS.some(p => Math.hypot(x - p.x, z - p.z) < p.radius + padding) ||
       Math.hypot(x - EXPEDITION.start.x, z - EXPEDITION.start.z) < 16 + padding ||
       Math.hypot(x - EXPEDITION.capture.x, z - EXPEDITION.capture.z) < 8 + padding ||
       Math.hypot(x - EXPEDITION.shop.x, z - EXPEDITION.shop.z) < 4 + padding
     );
+  }
+  function reserved(x: number, z: number, padding = 0) {
+    return routeClearance({ x, z }) < padding || nearActivity(x, z, padding);
   }
   // E2.3 · Explanada y camino inmediato: wet mud at the wall foot, puddles, loose cobbles and the debris of a
   // failed assault. Only the ram, a barrel and the ladder's foot collide; everything else lies flat or thin,
@@ -445,12 +456,6 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
   function wild() {
     wildSeed = (Math.imul(wildSeed, 1664525) + 1013904223) >>> 0;
     return wildSeed / 4294967296;
-  }
-  // Geometry for a frayed material that should keep its full outline.
-  function edged(geo: THREE.BufferGeometry, value = 0) {
-    const count = geo.getAttribute('position').count;
-    geo.setAttribute('edge', new THREE.Float32BufferAttribute(new Float32Array(count).fill(value), 1));
-    return geo;
   }
   // Wet apron along the whole curtain (E3.1; E2.3 covered only the gate): full at the wall, frayed towards the field.
   const apronX = (PLAY_AREA.minX + PLAY_AREA.maxX) / 2,
@@ -469,23 +474,47 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
   add(apron, damp, [apronX, -0.004, -15.75]);
   // Puddles in ruts and low spots, each with a darker wet rim. `random` shapes the outline.
   function puddleAt(x: number, z: number, r: number, turn: number, random: () => number) {
-    const outline = new THREE.Shape();
+    const points: THREE.Vector2[] = [];
     for (let i = 0; i < 22; i++) {
       const a = (i / 22) * Math.PI * 2,
-        k = 0.86 + random() * 0.28,
-        px = Math.cos(a) * r * k * 1.35,
-        pz = Math.sin(a) * r * k * 0.85;
-      if (i) outline.lineTo(px, pz);
-      else outline.moveTo(px, pz);
+        k = 0.86 + random() * 0.28;
+      points.push(new THREE.Vector2(Math.cos(a) * r * k * 1.35, Math.sin(a) * r * k * 0.85));
     }
-    outline.closePath();
-    const water = new THREE.ShapeGeometry(outline);
-    water.rotateX(-Math.PI / 2);
+    // A pair of rings gives shallow edges that fade into the wet soil instead of outlining a flat patch.
+    const positions = [0, 0, 0],
+      normals = [0, 1, 0],
+      colors = [1, 1, 1, 0.78],
+      indices: number[] = [];
+    for (const scale of [0.74, 1]) {
+      for (const point of points) {
+        positions.push(point.x * scale, 0, -point.y * scale);
+        normals.push(0, 1, 0);
+        colors.push(1, 1, 1, scale === 1 ? 0 : 0.69);
+      }
+    }
+    const count = points.length;
+    for (let i = 0; i < count; i++) {
+      const core = 1 + i,
+        next = 1 + ((i + 1) % count);
+      indices.push(0, core, next, core, core + count, next + count, core, next + count, next);
+    }
+    const water = new THREE.BufferGeometry();
+    water.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    water.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    water.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+    water.setIndex(indices);
+    const rim = water.clone().scale(1.12, 1, 1.12);
+    rim.deleteAttribute('color');
+    const rimPositions = rim.getAttribute('position'),
+      rimUV: number[] = [],
+      rimEdge: number[] = [];
+    for (let i = 0; i < rimPositions.count; i++) {
+      rimUV.push(rimPositions.getX(i) / 4, -rimPositions.getZ(i) / 4);
+      rimEdge.push(i > count ? 1 : 0);
+    }
+    rim.setAttribute('uv', new THREE.Float32BufferAttribute(rimUV, 2));
+    rim.setAttribute('edge', new THREE.Float32BufferAttribute(rimEdge, 1));
     add(water, puddle, [x, 0.014, z], turn);
-    const rim = edged(new THREE.ShapeGeometry(outline).scale(1.15, 1.15, 1));
-    const rimUV = rim.getAttribute('uv');
-    for (let i = 0; i < rimUV.count; i++) rimUV.setXY(i, rimUV.getX(i) / 4, rimUV.getY(i) / 4);
-    rim.rotateX(-Math.PI / 2);
     add(rim, damp, [x, 0.011, z], turn);
   }
   for (const [x, z, r, turn] of [
@@ -637,71 +666,27 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
     fallen.rotateX(-Math.PI / 2);
     add(fallen, banner, [12.6, 0.025, -2.55], 0.4);
   }
-  wall(-119, -18, 26, 6.8);
-  wall(123, -18, 26, 7.1);
+  buildCurtainWall(kit, materials, { x: -119, z: -18, width: 26, height: 6.8 });
+  buildCurtainWall(kit, materials, { x: 123, z: -18, width: 26, height: 7.1 });
   // Extend only the terminal wall sections; preserve the gate and tower positions.
-  wall((PLAY_AREA.minX - 1 - 131) / 2, -18, -131 - (PLAY_AREA.minX - 1), 6.8);
-  wall((135 + PLAY_AREA.maxX + 1) / 2, -18, PLAY_AREA.maxX + 1 - 135, 7.1);
-  tower(-126, -20, 11, 6, true);
-  tower(130, -20, 12, 6);
-  // E1.2 blockout: distinct silhouettes sit beside routes and fighting clearings.
-  // Camp buildings flank the road, with open exits in every direction.
-  for (const [x, z] of [
-    [-56, 27],
-    [-18, 20],
-  ]) {
-    for (const dz of [-2, 2]) box(x, 1.3, z + dz, 0.22, 2.6, 0.22, wood, true);
-    box(x, 2.6, z, 0.18, 0.18, 4.5, wood);
-    const canvas = new THREE.PlaneGeometry(3.8, 4.5);
-    canvas.rotateX(-Math.PI / 2);
-    canvas.rotateZ(0.25);
-    add(canvas, banner, [x + 1.8, 2.1, z]);
-  }
-  // Roadside ruins: broken walls on one side, not a closed room around the anchor.
-  box(-49, 1.7, 67, 1, 3.4, 14, stone, true);
-  wall(-46, 75, 7, 2.2, 1);
-  tower(43, 10, 7.5, 4.5);
-  // Abbey north of the western approach; its roofless footprint does not cut the loop.
-  wall(-53, 74, 24, 4.5, 1.2);
-  box(-65, 3.4, 83, 1.2, 6.8, 18, stone, true);
-  box(-41, 2.5, 80, 1.2, 5, 12, stone, true);
-  for (const x of [-60, -47]) box(x, 4.8, 74.7, 2, 2, 0.08, dark);
-  // Mill and watchtower stand outside their large combat circles.
-  tower(-100, 103, 9, 5, true);
-  const sails = new THREE.BoxGeometry(0.35, 13, 0.18);
-  sails.rotateZ(0.65);
-  add(sails, wood, [-100, 10, 105.7]);
-  const crossSails = new THREE.BoxGeometry(13, 0.35, 0.18);
-  crossSails.rotateZ(0.65);
-  add(crossSails, wood, [-100, 10, 105.7]);
-  tower(121, 64, 14, 6, true);
-  // Open-ended siege lines create a recognisable western field without corridors.
-  for (const [x, z] of [
-    [-113, 145],
-    [-112, 171],
-    [-64, 158],
-  ]) {
-    if (reserved(x, z, 5)) continue;
-    box(x, 0.3, z, 7, 0.6, 0.7, wood, true);
-    for (const dx of [-2.5, 0, 2.5]) box(x + dx, 1, z, 0.28, 2, 0.28, wood, true, 0.12);
-  }
-  // Caravan silhouettes on the southern verge; carts do not add interactive rewards.
-  for (const [x, z] of [
-    [39, 216],
-    [70, 212],
-    [111, 201],
-  ]) {
-    box(x, 0.95, z, 2.4, 0.32, 4.3, wood, true);
-    box(x, 1.55, z, 2.5, 0.8, 0.18, wood, true);
-    for (const side of [-1, 1])
-      for (const dz of [-1.4, 1.4]) {
-        const wheel = new THREE.CylinderGeometry(0.68, 0.68, 0.16, 10);
-        wheel.rotateZ(Math.PI / 2);
-        add(wheel, wood, [x + side * 1.35, 0.68, z + dz], 0, true);
-      }
-    box(x + 1.1, 2.3, z - 1.5, 0.14, 2.5, 0.14, wood, true);
-    box(x + 1.1, 2.9, z - 1.1, 0.05, 1.1, 0.8, banner);
-  }
+  buildCurtainWall(kit, materials, {
+    x: (PLAY_AREA.minX - 1 - 131) / 2,
+    z: -18,
+    width: -131 - (PLAY_AREA.minX - 1),
+    height: 6.8,
+  });
+  buildCurtainWall(kit, materials, {
+    x: (135 + PLAY_AREA.maxX + 1) / 2,
+    z: -18,
+    width: PLAY_AREA.maxX + 1 - 135,
+    height: 7.1,
+  });
+  buildSquareTower(kit, materials, -126, -20, 11, 6, true);
+  buildSquareTower(kit, materials, 130, -20, 12, 6);
+  buildSiegeCamp(kit, materials);
+  buildExteriorLandmarks(kit, materials);
+  buildSiegeField(kit, materials);
+  buildCaravanWrecks(kit, materials);
   // Repeatable dressing: seeded, never randomised by frame time.
   let seed = 9173;
   function random() {
@@ -727,37 +712,46 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
   rockMesh.castShadow = true;
   rockMesh.receiveShadow = true;
   scene.add(rockMesh);
-  // Grass grows in tufts of two blades; colour drifts from dry straw to damp green across the map.
+  // Each clump samples its surroundings within a 12 m band, mixing the two kinds of growth at sector borders.
+  function plantSector(x: number, z: number, sample: () => number) {
+    return sectorAt({
+      x: THREE.MathUtils.clamp(x + (sample() - 0.5) * 12, PLAY_AREA.minX, PLAY_AREA.maxX),
+      z: THREE.MathUtils.clamp(z + (sample() - 0.5) * 12, PLAY_AREA.minZ, PLAY_AREA.maxZ),
+    }).id;
+  }
+  // Swathes of grass follow damp hollows; low growth at their margins reveals paths, pickups and threats.
   const blades: number[] = [],
     bladeUV: number[] = [],
     bladeColors: number[] = [],
     bladeNormals: number[] = [];
-  const dryGrass = new THREE.Color(0x8a8550),
-    wetGrass = new THREE.Color(0x55703a),
+  const dryGrass = new THREE.Color(),
+    wetGrass = new THREE.Color(),
     bladeColor = new THREE.Color();
-  for (let i = 0; i < 240000; i++) {
-    const x = PLAY_AREA.minX + random() * (PLAY_AREA.maxX - PLAY_AREA.minX),
-      z = random() * (PLAY_AREA.maxZ + 14) - 14;
-    // Meadow patches: dense where the ground is damp, bare mud elsewhere. Cheap test first; most samples stop here.
-    const lush = fbm(x * 0.05 + 9, z * 0.05 + 2);
-    if (random() > (lush - 0.42) * 3.2) continue;
-    if (routeClearance({ x, z }) < 0.35 || Math.hypot(x - EXPEDITION.start.x, z - EXPEDITION.start.z) < 2) continue;
-    const sector = sectorAt({ x, z });
-    if ((sector.id === 'B' || sector.id === 'E') && random() < 0.45) continue;
-    bladeColor.copy(dryGrass).lerp(wetGrass, Math.min(1, Math.max(0, lush * 1.5 - 0.25 + (random() - 0.5) * 0.3)));
-    // Still draw every random number so the gate never shifts grass elsewhere.
-    const paved = inGateFoot(x, z);
-    for (let blade = 0; blade < 2; blade++) {
-      const bx = x + (random() - 0.5) * 0.3,
-        bz = z + (random() - 0.5) * 0.3;
-      const h = (0.13 + random() * 0.3) * (0.7 + lush * 0.6),
-        w = 0.03 + random() * 0.04,
+  for (let i = 0; i < 198000; i++) {
+    const x = PLAY_AREA.minX + random() * width,
+      z = random() * (PLAY_AREA.maxZ + 14) - 14,
+      lush = fbm(x * 0.052 + 9, z * 0.046 + 2),
+      chance = random();
+    if (chance > (lush - 0.33) * 3 || inGateFoot(x, z)) continue;
+    const { grass: cover } = SECTOR_VEGETATION[plantSector(x, z, random)];
+    if (chance > (lush - 0.33) * 3 * cover.density) continue;
+    const clearance = routeClearance({ x, z });
+    if (clearance < 0.55 || Math.hypot(x - EXPEDITION.start.x, z - EXPEDITION.start.z) < 2.5) continue;
+    const maxHeight = nearActivity(x, z, 0.5) ? 0.16 : Math.min(cover.height, 0.13 + (clearance - 0.55) * 0.2);
+    const reed = cover.height > 0.5;
+    bladeColor
+      .copy(dryGrass.setHex(cover.colors[0]))
+      .lerp(wetGrass.setHex(cover.colors[1]), THREE.MathUtils.clamp((lush - 0.37) * 2.1 + random() * 0.2, 0, 1));
+    for (let blade = 0; blade < (reed ? 3 : 2); blade++) {
+      const bx = x + (random() - 0.5) * 0.36,
+        bz = z + (random() - 0.5) * 0.36;
+      const h = maxHeight * (0.48 + random() * 0.52),
+        w = (reed ? 0.018 : 0.031) + random() * 0.034,
         a = random() * Math.PI;
       const dx = Math.cos(a) * w,
         dz = Math.sin(a) * w,
-        tipX = bx + (random() - 0.5) * 0.22,
+        tipX = bx + (random() - 0.5) * 0.2 + h * 0.23,
         tipZ = bz + (random() - 0.5) * 0.22;
-      if (paved) continue;
       blades.push(bx - dx, 0, bz - dz, bx + dx, 0, bz + dz, tipX, h, tipZ);
       bladeUV.push(0, 0, 1, 0, 0.5, 1);
       bladeNormals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
@@ -815,24 +809,35 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
   grassGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bladeNormals, 3));
   grassGeo.setAttribute('color', new THREE.Float32BufferAttribute(bladeColors, 3));
   add(grassGeo, grass, [0, 0, 0]);
-  // Low shrubs gather in the damp patches, well away from roads and fighting clearings.
-  const shrubTone = new THREE.Color();
-  for (let i = 0; i < 520; i++) {
+  // Low scrub follows the edges of the meadows, with fuller hedges in the abbey and the woods.
+  const shrubTone = new THREE.Color(),
+    shrubShade = new THREE.Color();
+  for (let i = 0; i < 1700; i++) {
     const x = PLAY_AREA.minX + 2 + deco() * (width - 4),
-      z = 20 + deco() * (PLAY_AREA.maxZ - 22),
-      r = 0.35 + deco() * 0.4;
-    if (fbm(x * 0.05 + 9, z * 0.05 + 2) < 0.52 || reserved(x, z, 5)) continue;
-    for (let lobe = 0; lobe < 2 + Math.floor(deco() * 2); lobe++) {
-      const shrub = new THREE.IcosahedronGeometry(1, 1);
+      z = -10 + deco() * (PLAY_AREA.maxZ + 8),
+      dampPatch = fbm(x * 0.052 + 9, z * 0.046 + 2),
+      chance = deco();
+    if (chance > (dampPatch - 0.43) * 2.6 || nearGate(x, z)) continue;
+    const { brush } = SECTOR_VEGETATION[plantSector(x, z, deco)];
+    if (chance > (dampPatch - 0.43) * 2.6 * brush.density || reserved(x, z, 4.5)) continue;
+    if (obstacles.some(o => x > o.min.x - 1.2 && x < o.max.x + 1.2 && z > o.min.z - 1.2 && z < o.max.z + 1.2)) continue;
+    const height = brush.height * (0.65 + deco() * 0.35),
+      spread = (0.36 + deco() * 0.27) * (brush.height > 0.6 ? 1.45 : 1),
+      angle = deco() * Math.PI * 2,
+      count = brush.height > 0.6 ? 3 : 2;
+    for (let lobe = 0; lobe < count; lobe++) {
+      const shrub = new THREE.IcosahedronGeometry(1, 0);
       shrub.deleteAttribute('uv');
-      shrub.scale(r * (1 + deco() * 0.5), r * (0.6 + deco() * 0.3), r * (1 + deco() * 0.4));
-      shrub.computeVertexNormals();
-      shrubTone.setHex(0x34462a).multiplyScalar(0.7 + deco() * 0.6);
+      const offset = (lobe - (count - 1) / 2) * spread * 0.9;
+      shrub.scale(spread * (0.7 + deco() * 0.35), height * (0.4 + deco() * 0.18), spread * (0.65 + deco() * 0.35));
+      shrubTone
+        .setHex(brush.colors[0])
+        .lerp(shrubShade.setHex(brush.colors[1]), THREE.MathUtils.clamp(dampPatch + deco() * 0.45 - 0.2, 0, 1));
       add(
-        paint(shrub, shrubTone, 0.55),
+        paint(shrub, shrubTone, 0.65),
         needles,
-        [x + (deco() - 0.5) * r * 2.4, r * 0.3, z + (deco() - 0.5) * r * 2.4],
-        deco() * 6,
+        [x + Math.cos(angle) * offset, height * (0.27 + deco() * 0.17), z + Math.sin(angle) * offset],
+        angle + deco(),
       );
     }
   }
@@ -880,32 +885,73 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
       cylinderBetween(end, end.clone().add(new THREE.Vector3(0.4, 1.2, -0.3)), 0.04, 0.008, wood);
     }
   }
-  // A pine crown: five overlapping tiers, each tree with its own shade, lean and girth.
-  const pineTone = new THREE.Color();
-  function crown(x: number, base: number, z: number, h: number) {
-    const bottom = h * 0.3,
-      step = (h + 1.6 - bottom) / 5,
-      girth = (2 + deco() * 1.1) * (0.75 + h / 22),
+  // Foreground canopies vary by sector. Existing trunks still define navigation.
+  const canopyTone = new THREE.Color();
+  function crown(x: number, z: number, h: number) {
+    const canopy = SECTOR_VEGETATION[sectorAt({ x, z }).id].canopy;
+    const radius = (2 + deco() * 1.1) * (0.75 + h / 22),
       leanX = (deco() - 0.5) * 0.5,
-      leanZ = (deco() - 0.5) * 0.5;
-    pineTone.setHex(0x2c4630).multiplyScalar(0.6 + deco() * 0.7);
-    pineTone.r += deco() * 0.012;
+      leanZ = (deco() - 0.5) * 0.5,
+      tint = 0.6 + deco() * 0.7,
+      red = deco() * 0.012;
+    // Consume five rotation samples for every crown to preserve the nearby trunk placements.
+    const angles = Array.from({ length: 5 }, () => deco() * 6);
+    if (canopy === 'bare') {
+      for (let b = 0; b < 3; b++) {
+        const angle = angles[b] + b * 2,
+          length = 1 + (3 - b) * 0.23,
+          y = h * (0.49 + b * 0.13),
+          dx = Math.cos(angle) * length,
+          dz = Math.sin(angle) * length;
+        const from = new THREE.Vector3(x, y, z),
+          fork = new THREE.Vector3(x + dx, y + h * 0.1, z + dz),
+          tip = new THREE.Vector3(x + dx * 1.2, y + h * 0.23, z + dz * 1.2);
+        cylinderBetween(from, fork, 0.14 - b * 0.025, 0.055, bark);
+        cylinderBetween(fork, tip, 0.055, 0.012, bark);
+      }
+      return;
+    }
+    if (canopy === 'broadleaf') {
+      for (let c = 0; c < 3; c++) {
+        const foliage = new THREE.IcosahedronGeometry(1, 0),
+          spread = Math.min(radius * 0.58, 1.55) * (1 - c * 0.09),
+          angle = angles[0] + c * 2.4,
+          offset = 0.72 - c * 0.28;
+        foliage.deleteAttribute('uv');
+        foliage.scale(spread, h * (0.19 + c * 0.012), spread * 0.88);
+        canopyTone.setHex([0x394f32, 0x4c6037, 0x56633c][c]).multiplyScalar(tint);
+        add(
+          paint(foliage, canopyTone, 0.48),
+          needles,
+          [x + Math.cos(angle) * offset, h * (0.72 + c * 0.12), z + Math.sin(angle) * offset],
+          angles[c + 1],
+        );
+      }
+      return;
+    }
+    const narrow = canopy === 'narrow',
+      bottom = h * 0.42,
+      step = (h + 1.6 - bottom) / 5,
+      girth = Math.min(radius * (narrow ? 0.65 : 1), 2.35);
+    canopyTone.setHex(narrow ? 0x4b5934 : 0x2c4630).multiplyScalar(tint);
+    canopyTone.r += red;
     for (let tier = 0; tier < 5; tier++) {
       const cone = new THREE.ConeGeometry(girth * (1 - (tier / 5) * 0.8), step * 2, 7, 1, true).toNonIndexed();
       cone.deleteAttribute('uv');
       cone.computeVertexNormals();
       add(
-        paint(cone, pineTone, 0.6),
+        paint(cone, canopyTone, 0.6),
         needles,
-        [x + (leanX * tier) / 5, base + bottom + step * tier + step - 0.2, z + (leanZ * tier) / 5],
-        deco() * 6,
+        [x + (leanX * tier) / 5, bottom + step * tier + step - 0.2, z + (leanZ * tier) / 5],
+        angles[tier],
       );
     }
   }
   const trees: { x: number; z: number }[] = [];
   // Woodland masses frame the eastern loop; reserve both road width and fighting circles.
-  // Independent stream keeps tree positions stable when grass density changes.
+  // Start from the original tree placement streams, independently of grass and scrub density.
   seed = 32491;
+  decoSeed = 867136926;
   for (let i = 0; i < 150; i++) {
     const x = i < 125 ? 44 + random() * 88 : -126 + random() * 28;
     const z = 40 + random() * (i < 125 ? 122 : 44);
@@ -913,7 +959,7 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
     const h = 5 + random() * 5;
     trees.push({ x, z });
     add(new THREE.CylinderGeometry(0.15, 0.35, h, 6), bark, [x, h / 2, z], 0, true);
-    crown(x, 0, z, h);
+    crown(x, z, h);
   }
   // Small stands of pines break up the open fields; same clearance rule as the woodland, with a wider margin.
   for (const [gx, gz] of [
@@ -938,35 +984,9 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
         continue;
       trees.push({ x, z });
       add(new THREE.CylinderGeometry(0.15, 0.35, h, 6), bark, [x, h / 2, z], 0, true);
-      crown(x, 0, z, h);
+      crown(x, z, h);
     }
-  // Forest beyond the fences: nobody walks there, so it needs no collision. It hides the horizon and gives the fog something to bite.
-  for (let i = 0; i < 1500; i++) {
-    const x = PLAY_AREA.minX - 95 + deco() * (width + 190),
-      z = -8 + deco() * (PLAY_AREA.maxZ + 103);
-    const dx = Math.max(PLAY_AREA.minX - x, x - PLAY_AREA.maxX, 0),
-      dz = Math.max(z - PLAY_AREA.maxZ, 0),
-      d = Math.hypot(dx, dz);
-    if (d < 3.5 || deco() > 1.05 - d / 100) continue;
-    const h = 6 + deco() * 8,
-      base = rise(x, z) - 0.25;
-    add(new THREE.CylinderGeometry(0.16, 0.4, h, 5), bark, [x, base + h / 2, z]);
-    crown(x, base, z, h);
-  }
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2;
-    const sx = 28 + random() * 20,
-      hill = new THREE.SphereGeometry(1, 12, 7);
-    hill.scale(sx, 14 + random() * 22, 27);
-    const dx = Math.sin(angle),
-      dz = Math.cos(angle);
-    // The full visual footprint stays outside walkable ground, including new corners.
-    const radius = Math.min(
-      (width / 2 + sx + 18) / Math.max(0.0001, Math.abs(dx)),
-      (depth / 2 + 27 + 18) / Math.max(0.0001, Math.abs(dz)),
-    );
-    add(hill, distant, [centerX + dx * radius, -4, centerZ + dz * radius]);
-  }
+  addExteriorLandscape(scene, PLAY_AREA, rise);
   // E3.2 rocks. A displaced icosahedron gives each rock its own facets; displacement depends on direction only, so
   // shared vertices stay joined. Texture coordinates follow world position like the masonry.
   let rockSeed = 44017;
@@ -1081,10 +1101,23 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
   }
   for (let x = left; x <= right; x += 2.6) box(x, 0.75, back, 0.18, 1.5, 0.18, wood, true);
   for (const y of [0.45, 1.05]) box((left + right) / 2, y, back, right - left, 0.16, 0.13, wood, true);
-  // All static meshes sharing a material are merged, avoiding hundreds of draw calls.
+  // Batch by material while retaining shared vertices in indexed geometry.
   for (const [material, geometries] of batches) {
-    const merged = mergeGeometries(geometries.map(g => (g.index ? g.toNonIndexed() : g)));
-    if (!merged) throw new Error('No se pudo construir la geometría del entorno.');
+    let merged = geometries[0];
+    if (geometries.length > 1) {
+      if (geometries.some(g => g.index)) {
+        for (const geometry of geometries) {
+          if (!geometry.index) {
+            const count = geometry.getAttribute('position').count;
+            geometry.setIndex(Array.from({ length: count }, (_, i) => i));
+          }
+        }
+      }
+      const batch = mergeGeometries(geometries);
+      if (!batch) throw new Error('No se pudo construir la geometría del entorno.');
+      merged = batch;
+      geometries.forEach(geometry => geometry.dispose());
+    }
     const mesh = new THREE.Mesh(merged, material);
     mesh.receiveShadow = true;
     mesh.castShadow =
@@ -1094,15 +1127,14 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
       material !== clearing &&
       material !== paving &&
       material !== grass &&
-      material !== distant &&
       material !== soil &&
       material !== damp &&
       material !== puddle &&
       material !== glow;
     scene.add(mesh);
-    geometries.forEach(g => g.dispose());
   }
-  const flames: THREE.Mesh[] = [],
+  const torchShape = flameGeometry();
+  const flames: ReturnType<typeof createTorchFitting>['flame'][] = [],
     lights: THREE.PointLight[] = [];
   // Torches on the towers' inner flanks light the gate passage and portcullis.
   gateTowers.forEach(({ x, side }, index) => {
@@ -1111,31 +1143,19 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
       tip = onDrum(x, gateTowerZ, gateTowerRadius + 0.55, angle);
     const from = new THREE.Vector3(wallPoint.x, 3.15, wallPoint.z),
       to = new THREE.Vector3(tip.x, 3.5, tip.z);
-    const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, from.distanceTo(to), 8), iron);
-    bracket.position.copy(from).add(to).multiplyScalar(0.5);
-    bracket.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-    scene.add(bracket);
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.07, 0.2, 8), iron);
-    cup.position.set(to.x, to.y + 0.06, to.z);
-    scene.add(cup);
-    const flame = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffa94a }),
-    );
-    flame.position.set(to.x, to.y + 0.3, to.z);
-    flame.scale.set(0.62, 1.7, 0.62);
-    scene.add(flame);
+    const { root, flame } = createTorchFitting(from, to, iron, torchShape);
+    scene.add(root);
     flames.push(flame);
     const light = new THREE.PointLight(0xffa441, 24, 7, 2);
-    light.position.copy(flame.position);
+    light.position.set(to.x, to.y + 0.3, to.z);
     scene.add(light);
     lights.push(light);
     // The stone above each torch is blackened by its smoke.
     soot[index].set(wallPoint.x, to.y + 0.2, wallPoint.z, 0.6);
   });
-  scene.add(new THREE.HemisphereLight(0xb9c8d4, 0x5d5642, 1));
-  const sun = new THREE.DirectionalLight(0xffe0b4, 2.7);
-  sun.position.set(-30, 30, 14);
+  scene.add(new THREE.HemisphereLight(0xc5d0dc, 0x62594a, 1.22));
+  const sun = new THREE.DirectionalLight(0xffead5, 2.25);
+  sun.position.set(-30, 36, 14);
   sun.target.position.set(0, 0, -6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -1179,15 +1199,19 @@ export function createWorld(assets: Assets, definition: ClassDefinition = WARRIO
         ...obstacles.filter(box => !cameraOnly.has(box) && box.max.y > 0.08 && box.min.y < next.movement.height),
       );
     },
-    update(time: number) {
+    update(time: number, gateArrival = false) {
+      foliageFocus.value.copy(warrior.root.position).y += 1.25;
       // Keep the shadow footprint near the hero as the expedition leaves the original clearing.
       const x = Math.round(warrior.root.position.x * 8) / 8,
         z = Math.round(warrior.root.position.z * 8) / 8;
-      sun.position.set(x - 30, 30, z + 20);
+      sun.position.set(x - 30, 36, z + 20);
       sun.target.position.set(x, 0, z);
       flames.forEach((flame, i) => {
-        flame.scale.y = 1.7 + Math.sin(time * 8 + i) * 0.25;
-        lights[i].intensity = 24 + Math.sin(time * 6 + i * 3) * 3;
+        flame.material.color.setHex(gateArrival ? 0xdac4ff : 0xffa94a);
+        lights[i].color.setHex(gateArrival ? 0xb39ae0 : 0xffa441);
+        flame.scale.y = (gateArrival ? 0.57 : 0.48) + Math.sin(time * 8 + i) * 0.07;
+        flame.rotation.y = i * 2.6 + Math.sin(time * 3.4 + i) * 0.14;
+        lights[i].intensity = (gateArrival ? 33 : 24) + Math.sin(time * 6 + i * 3) * 3;
       });
     },
     dispose() {
