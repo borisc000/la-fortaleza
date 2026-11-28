@@ -197,9 +197,11 @@ export class RangedArsenal implements HeroKit {
       hits: HeroHit[] = [];
     this.visuals = [];
     s.beamYaw = undefined;
+    const lineClear =
+      c.clearPath ?? ((from: Point, to: Point, padding: number) => clearPath(from, to, solids, padding));
     const near = (point: Point, radius: number) =>
       alive
-        .filter(e => Math.hypot(e.x - point.x, e.z - point.z) <= radius + e.radius && clearPath(point, e, solids, 0.04))
+        .filter(e => Math.hypot(e.x - point.x, e.z - point.z) <= radius + e.radius && lineClear(point, e, 0.04))
         .sort(
           (a, b) => Math.hypot(a.x - point.x, a.z - point.z) - Math.hypot(b.x - point.x, b.z - point.z) || a.id - b.id,
         );
@@ -293,7 +295,7 @@ export class RangedArsenal implements HeroKit {
       source: CombatSource = 'ability',
       extra: Partial<Shot> = {},
     ) => {
-      if (s.projectiles.length >= 32 || !clearPath(hero, origin, solids, 0.04)) return;
+      if (s.projectiles.length >= 32 || !lineClear(hero, origin, 0.04)) return;
       const speed = p.speed * (this.castsSpells ? mageProjectile(loadout).speed / 16 : arrowSpeed(loadout) / 24);
       s.projectiles.push({
         ...origin,
@@ -358,7 +360,7 @@ export class RangedArsenal implements HeroKit {
           to.x > this.bounds.maxX ||
           to.z < this.bounds.minZ ||
           to.z > this.bounds.maxZ ||
-          !clearPath(q, to, solids, q.width)
+          !lineClear(q, to, q.width)
         ) {
           ended = true;
           break;
@@ -370,7 +372,7 @@ export class RangedArsenal implements HeroKit {
               !q.hitIds.has(e.id) &&
               (q.allowedBounce === undefined || q.allowedBounce === e.id) &&
               segmentDistance(q, to, e) <= e.radius + q.width &&
-              clearPath(q, e, solids, 0.04),
+              lineClear(q, e, 0.04),
           )
           .sort((a, b) => Math.hypot(a.x - q.x, a.z - q.z) - Math.hypot(b.x - q.x, b.z - q.z));
         q.x = to.x;
@@ -493,7 +495,7 @@ export class RangedArsenal implements HeroKit {
       bp.radius +
         (this.castsSpells ? mageRange(c.loadout) - MAGE.basic.range : archerRange(c.loadout) - ARCHER.basic.range),
     );
-    s.targetId = chooseTarget(hero, alive, s.targetId, solids, range);
+    s.targetId = chooseTarget(hero, alive, s.targetId, solids, range, lineClear);
     const target = alive.find(e => e.id === s.targetId);
     if (!s.attack && s.cooldown <= 1e-8 && target && (!this.castsSpells || c.loadout.element)) {
       const loadout = { ...c.loadout, pureElemental: this.castsSpells };
@@ -636,7 +638,7 @@ export class RangedArsenal implements HeroKit {
         for (let j = 0; j < n; j++) {
           const t = targets[j];
           const point = t ?? { x: a.center.x + Math.cos(j * 2.4) * 1.3, z: a.center.z + Math.sin(j * 2.4) * 1.3 };
-          if (clearPath(hero, point, solids, 0.1)) a.nodes.push({ x: point.x, z: point.z, uses: 0, last: new Map() });
+          if (lineClear(hero, point, 0.1)) a.nodes.push({ x: point.x, z: point.z, uses: 0, last: new Map() });
         }
       }
       if (id === 'stakes')
@@ -652,7 +654,7 @@ export class RangedArsenal implements HeroKit {
                     hero.z - Math.cos(a.yaw) * (1.5 + Math.floor(j / 2) * 0.8) - Math.sin(a.yaw) * (j % 2 ? 0.8 : -0.8),
                 }
               : { x: hero.x - Math.sin(angle) * 2.5, z: hero.z - Math.cos(angle) * 2.5 };
-          if (clearPath(hero, point, solids, 0.1)) a.nodes.push({ ...point, uses: 0, last: new Map() });
+          if (lineClear(hero, point, 0.1)) a.nodes.push({ ...point, uses: 0, last: new Map() });
         }
       if (id === 'guardian-orbs' && skill.finisher === 1) this.barrier(15, 5);
       if (id === 'nova' && skill.finisher === 1) {
@@ -691,7 +693,7 @@ export class RangedArsenal implements HeroKit {
               z: a.center.z - Math.sin(a.yaw) * sign,
               radius: lobeRadius,
             }))
-            .filter(point => clearPath(a.center, point, solids, 0.04));
+            .filter(point => lineClear(a.center, point, 0.04));
         }
         s.area = {
           fractures: a.fractures,
@@ -726,7 +728,7 @@ export class RangedArsenal implements HeroKit {
             radius = p.radius + (outer ? 0.6 : 0),
             point = { x: hero.x + Math.sin(angle) * radius, z: hero.z + Math.cos(angle) * radius };
           this.visuals.push({ id: `orb:${a.id}:${j}`, kind: 'orb', ...point, radius: 0.22, width: radius, yaw: angle });
-          if (clearPath(hero, point, solids, 0.04))
+          if (lineClear(hero, point, 0.04))
             for (const e of near(point, 0.35))
               if (this.time - (a.struck.get(e.id) ?? -Infinity) >= 0.4) {
                 a.struck.set(e.id, this.time);
@@ -815,7 +817,7 @@ export class RangedArsenal implements HeroKit {
         while (a.pulses < a.count && a.age + 1e-8 >= (a.pulses * 2) / a.count) {
           const index = a.pulses++,
             moving = alive.find(e => e.id === a.target);
-          if (m === 1 && moving && clearPath(a.origin, moving, solids, 0.04)) a.center = { x: moving.x, z: moving.z };
+          if (m === 1 && moving && lineClear(a.origin, moving, 0.04)) a.center = { x: moving.x, z: moving.z };
           const final = index === a.count - 1,
             point = final
               ? a.center
@@ -823,7 +825,7 @@ export class RangedArsenal implements HeroKit {
                   x: a.center.x + Math.sin(index * 2.4) * p.radius * 0.55,
                   z: a.center.z + Math.cos(index * 2.4) * p.radius * 0.55,
                 };
-          if (clearPath(a.center, point, solids, 0.04))
+          if (lineClear(a.center, point, 0.04))
             area(
               a,
               point,
@@ -842,7 +844,7 @@ export class RangedArsenal implements HeroKit {
                 x: center.x + Math.sin(a.pulses * 2.4) * p.radius * 0.55,
                 z: center.z + Math.cos(a.pulses * 2.4) * p.radius * 0.55,
               };
-          if (until <= 0.28 && clearPath(a.center, point, solids, 0.04))
+          if (until <= 0.28 && lineClear(a.center, point, 0.04))
             this.visuals.push({
               kind: 'crystal-fall',
               id: `fall:${a.id}:${a.pulses}`,
@@ -865,7 +867,7 @@ export class RangedArsenal implements HeroKit {
         });
       else if (id === 'hunting-beacon') {
         const target = alive.find(e => e.id === a.target);
-        if (m === 0 && target && clearPath(a.center, target, solids, 0.04)) a.center = { x: target.x, z: target.z };
+        if (m === 0 && target && lineClear(a.center, target, 0.04)) a.center = { x: target.x, z: target.z };
         for (const e of near(a.center, p.radius))
           this.marks.set(e.id, {
             bonus: p.banner + (f === 0 && (e.kind === 'elite' || e.kind === 'boss') ? 0.15 : 0),
@@ -909,7 +911,7 @@ export class RangedArsenal implements HeroKit {
             const e = alive.find(
               e =>
                 segmentDistance(e.previous, e, node) <= 0.35 + e.radius &&
-                clearPath(node, e, solids, 0.04) &&
+                lineClear(node, e, 0.04) &&
                 this.time - (node.last.get(e.id) ?? -Infinity) >= 0.8,
             );
             if (e) {

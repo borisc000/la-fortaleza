@@ -16,26 +16,31 @@ export function chooseTarget(
   currentId: number | undefined,
   solids: readonly Solid[],
   range: number = WARRIOR.basic.range,
+  lineClear: (from: Point, to: Point, padding: number) => boolean = (from, to, padding) =>
+    clearPath(from, to, solids, padding),
 ): number | undefined {
-  const eligible = enemies.filter(
-    enemy =>
-      !enemy.dead &&
-      enemy.hp > 0 &&
-      enemy.spawnRemaining <= 0 &&
-      Math.hypot(enemy.x - origin.x, enemy.z - origin.z) <= range + enemy.radius &&
-      clearPath(origin, enemy, solids, 0.04),
-  );
-  eligible.sort(
-    (a, b) => Math.hypot(a.x - origin.x, a.z - origin.z) - Math.hypot(b.x - origin.x, b.z - origin.z) || a.id - b.id,
-  );
-  const nearest = eligible[0],
-    current = eligible.find(enemy => enemy.id === currentId);
+  let nearest: Enemy | undefined;
+  let nearestDistance = Infinity;
+  let current: Enemy | undefined;
+  let currentDistance = 0;
+  let currentVisible: boolean | undefined;
+  for (const enemy of enemies) {
+    if (enemy.dead || !(enemy.hp > 0) || !(enemy.spawnRemaining <= 0)) continue;
+    const distance = Math.hypot(enemy.x - origin.x, enemy.z - origin.z);
+    if (!(distance <= range + enemy.radius)) continue;
+    if (enemy.id === currentId) {
+      current = enemy;
+      currentDistance = distance;
+    }
+    if (nearest && (distance > nearestDistance || (distance === nearestDistance && enemy.id >= nearest.id))) continue;
+    const visible = lineClear(origin, enemy, 0.04);
+    if (enemy === current) currentVisible = visible;
+    if (!visible) continue;
+    nearest = enemy;
+    nearestDistance = distance;
+  }
   if (!nearest) return undefined;
-  if (
-    current &&
-    Math.hypot(nearest.x - origin.x, nearest.z - origin.z) >
-      Math.hypot(current.x - origin.x, current.z - origin.z) * 0.75
-  )
+  if (current && nearestDistance > currentDistance * 0.75 && (currentVisible ?? lineClear(origin, current, 0.04)))
     return current.id;
   return nearest.id;
 }

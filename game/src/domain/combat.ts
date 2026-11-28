@@ -592,6 +592,7 @@ export class Combat {
       hero,
       alive,
       solids: this.solids,
+      clearPath: (from, to, padding) => this.navigation.clearPath(from, to, padding),
       damageMultiplier: this.damageMultiplier,
       loadout: this.loadout,
       techniques: this.techniques,

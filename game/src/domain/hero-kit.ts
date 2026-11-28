@@ -65,6 +65,7 @@ export type HeroKitContext = {
   hero: Body;
   alive: readonly Enemy[];
   solids: readonly Solid[];
+  clearPath?(from: Point, to: Point, padding: number): boolean;
   damageMultiplier: number;
   loadout: ElementalLoadout;
   techniques?: TechniqueRanks;
