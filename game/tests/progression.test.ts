@@ -215,13 +215,19 @@ test('a fresh run and essence view reset every transient progression resource', 
   assert.equal(fresh.progression.core, false);
   const scene = new THREE.Scene(),
     view = createEssenceView(scene);
+  const visibleDrops = () =>
+    (scene.children[0].children as THREE.InstancedMesh[]).reduce((count, mesh) => count + mesh.count, 0);
   view.update(old.progression.drops, 1);
+  assert.equal(visibleDrops(), 1);
+  const drops = Array.from({ length: 301 }, (_, i) => ({ ...old.progression.drops[0], id: 1000 + i }));
+  view.update(drops, 1);
+  assert.equal(visibleDrops(), drops.length);
   assert.equal(scene.children[0].children.length, 1);
   view.update([], 1);
-  assert.equal(scene.children[0].children.length, 0);
+  assert.equal(visibleDrops(), 0);
   view.update(old.progression.drops, 2);
   view.reset();
-  assert.equal(scene.children[0].children.length, 0);
+  assert.equal(visibleDrops(), 0);
   view.dispose();
   assert.equal(scene.children.length, 0);
 });

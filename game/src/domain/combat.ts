@@ -211,7 +211,9 @@ export class Combat {
     this.solids = solids;
     this.navigation = new Navigation(bounds, solids, SOLDIER.radius);
     this.elementalEffects = runtime.createEffects(bounds, solids);
-    this.projectiles = new Projectiles(bounds, solids, this.definition.movement.radius);
+    this.projectiles = new Projectiles(bounds, solids, this.definition.movement.radius, (from, to, padding) =>
+      this.navigation.clearPath(from, to, padding),
+    );
     this.finishWhenClear = finishWhenClear;
     this.enemies = [];
     this.addEnemies(spawns);

@@ -51,14 +51,23 @@ test('either real core is collectible first, clears only the other core marker a
     const view = createEssenceView(scene);
     view.update(p.drops, 0);
     const other = deaths.find(death => death !== first)!;
-    const mesh = scene.children[0].children.find(child => child.position.x === other.x) as THREE.Mesh;
-    assert.ok(mesh);
-    assert.equal(mesh.scale.x, 2);
-    const gold = mesh.material;
+    const [cores] = scene.children[0].children as THREE.InstancedMesh[];
+    assert.equal(cores.count, 2);
+    const matrix = new THREE.Matrix4();
+    cores.getMatrixAt(
+      p.drops.findIndex(drop => drop.x === other.x),
+      matrix,
+    );
+    assert.ok(Math.abs(matrix.elements[12] - other.x) < 1e-6);
+    assert.ok(Math.abs(matrix.getMaxScaleOnAxis() - 2) < 1e-6);
     p.step(dt, first, []);
     view.update(p.drops, 1);
-    assert.equal(mesh.scale.x, 1);
-    assert.notEqual(mesh.material, gold);
+    assert.equal(cores.count, 0);
+    const normal = (scene.children[0].children as THREE.InstancedMesh[]).find(mesh => mesh.count === 1)!;
+    normal.getMatrixAt(0, matrix);
+    assert.ok(Math.abs(matrix.elements[12] - other.x) < 1e-6);
+    assert.ok(Math.abs(matrix.getMaxScaleOnAxis() - 1) < 1e-6);
+    assert.notEqual(normal.material, cores.material);
     view.dispose();
     assert.equal(p.totalEssence, first.reward);
     assert.equal(p.needsCore, false);

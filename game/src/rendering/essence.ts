@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Essence } from '../domain/progression.ts';
+import { createInstanceStream } from './instance-stream.ts';
 
 export function createEssenceView(scene: THREE.Scene) {
   const root = new THREE.Group();
@@ -17,36 +18,33 @@ export function createEssenceView(scene: THREE.Scene) {
     emissiveIntensity: 1.5,
     roughness: 0.3,
   });
-  const drops = new Map<number, THREE.Mesh>();
+  const crystals = createInstanceStream(root, geometry, material);
+  const cores = createInstanceStream(root, geometry, coreMaterial);
+  const pose = new THREE.Object3D();
   return {
     update(essence: readonly Essence[], time: number) {
-      const ids = new Set(essence.map(drop => drop.id));
-      for (const [id, mesh] of drops)
-        if (!ids.has(id)) {
-          root.remove(mesh);
-          drops.delete(id);
-        }
+      let coreCount = 0;
+      for (const drop of essence) if (drop.core) coreCount++;
+      const crystalMesh = crystals.update(essence.length - coreCount);
+      const coreMesh = cores.update(coreCount);
+      let crystalIndex = 0;
+      let coreIndex = 0;
       for (const drop of essence) {
-        let mesh = drops.get(drop.id);
-        const appearance = drop.core ? coreMaterial : material;
-        const scale = drop.core ? 2 : 1;
-        if (!mesh) {
-          mesh = new THREE.Mesh(geometry, appearance);
-          root.add(mesh);
-          drops.set(drop.id, mesh);
-        }
-        if (mesh.material !== appearance) mesh.material = appearance;
-        if (mesh.scale.x !== scale) mesh.scale.setScalar(scale);
-        mesh.position.set(drop.x, 0.38 + Math.sin(time * 3 + drop.id) * 0.08, drop.z);
-        mesh.rotation.y = time + drop.id;
+        pose.position.set(drop.x, 0.38 + Math.sin(time * 3 + drop.id) * 0.08, drop.z);
+        pose.rotation.y = time + drop.id;
+        pose.scale.setScalar(drop.core ? 2 : 1);
+        pose.updateMatrix();
+        if (drop.core) coreMesh!.setMatrixAt(coreIndex++, pose.matrix);
+        else crystalMesh!.setMatrixAt(crystalIndex++, pose.matrix);
       }
     },
     reset() {
-      root.clear();
-      drops.clear();
+      crystals.update(0);
+      cores.update(0);
     },
     dispose() {
-      this.reset();
+      crystals.dispose();
+      cores.dispose();
       scene.remove(root);
       geometry.dispose();
       material.dispose();

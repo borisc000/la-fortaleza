@@ -1,40 +1,35 @@
 import * as THREE from 'three';
 import type { Projectile } from '../domain/projectiles.ts';
+import { createInstanceStream } from './instance-stream.ts';
+
 export function createProjectileView(scene: THREE.Scene) {
   const root = new THREE.Group();
   scene.add(root);
   const geometry = new THREE.BoxGeometry(0.09, 0.09, 0.65),
     material = new THREE.MeshBasicMaterial({ color: 0x9fdded });
-  const meshes = new Map<number, THREE.Mesh>();
+  const stream = createInstanceStream(root, geometry, material);
+  const pose = new THREE.Object3D();
   return {
     update(projectiles: readonly Projectile[], alpha: number) {
-      const active = new Set(projectiles.map(p => p.id));
-      for (const [id, mesh] of meshes)
-        if (!active.has(id)) {
-          root.remove(mesh);
-          meshes.delete(id);
-        }
-      for (const p of projectiles) {
-        let mesh = meshes.get(p.id);
-        if (!mesh) {
-          mesh = new THREE.Mesh(geometry, material);
-          root.add(mesh);
-          meshes.set(p.id, mesh);
-        }
-        mesh.position.set(
+      const mesh = stream.update(projectiles.length);
+      if (!mesh) return;
+      for (let index = 0; index < projectiles.length; index++) {
+        const p = projectiles[index];
+        pose.position.set(
           THREE.MathUtils.lerp(p.previous.x, p.x, alpha),
           0.95,
           THREE.MathUtils.lerp(p.previous.z, p.z, alpha),
         );
-        mesh.rotation.y = Math.atan2(p.vx, p.vz);
+        pose.rotation.y = Math.atan2(p.vx, p.vz);
+        pose.updateMatrix();
+        mesh.setMatrixAt(index, pose.matrix);
       }
     },
     reset() {
-      root.clear();
-      meshes.clear();
+      stream.update(0);
     },
     dispose() {
-      this.reset();
+      stream.dispose();
       scene.remove(root);
       geometry.dispose();
       material.dispose();

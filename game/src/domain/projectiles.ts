@@ -22,12 +22,18 @@ export class Projectiles {
   readonly items: Projectile[] = [];
   private nextId = 0;
   private bounds: Bounds;
-  private solids: readonly Solid[];
   private heroRadius: number;
-  constructor(bounds: Bounds, solids: readonly Solid[], heroRadius: number = PLAYER.radius) {
+  private readonly sweepClear: (from: Point, to: Point, padding: number) => boolean;
+  constructor(
+    bounds: Bounds,
+    solids: readonly Solid[],
+    heroRadius: number = PLAYER.radius,
+    sweepClear: (from: Point, to: Point, padding: number) => boolean = (from, to, padding) =>
+      clearPath(from, to, solids, padding),
+  ) {
     this.bounds = bounds;
-    this.solids = solids;
     this.heroRadius = heroRadius;
+    this.sweepClear = sweepClear;
   }
   fire(origin: Point, yaw: number, owner: number, damage: number) {
     if (this.items.length >= BOLT.cap) return;
@@ -57,7 +63,7 @@ export class Projectiles {
           x: p.previous.x + ((next.x - p.previous.x) * j) / steps,
           z: p.previous.z + ((next.z - p.previous.z) * j) / steps,
         };
-        if (!clearPath(p, to, this.solids, BOLT.radius)) {
+        if (!this.sweepClear(p, to, BOLT.radius)) {
           removed = true;
           break;
         }

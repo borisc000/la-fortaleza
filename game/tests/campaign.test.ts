@@ -302,9 +302,16 @@ test('pruning dead actors keeps IDs unique and releases render objects', () => {
   assert.ok(c.enemies[0].id > old);
   view.update(c, new THREE.Vector3(), camera, 1, 0);
   c.projectiles.fire(hero, 0, 1, 10);
-  bolts.update(c.projectiles.items, 1);
+  c.projectiles.items[0].x += 2;
+  bolts.update(c.projectiles.items, 0.5);
+  const batch = scene.children.at(-1)!.children[0] as THREE.InstancedMesh;
+  const matrix = new THREE.Matrix4();
+  assert.equal(batch.count, 1);
+  batch.getMatrixAt(0, matrix);
+  assert.ok(Math.abs(matrix.elements[12] - (hero.x + 1)) < 1e-6);
   c.projectiles.clear();
   bolts.update(c.projectiles.items, 1);
+  assert.equal(batch.count, 0);
   view.dispose();
   bolts.dispose();
   assert.equal(scene.children.length, 0);
