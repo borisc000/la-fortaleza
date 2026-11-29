@@ -47,3 +47,19 @@ export function radarPoint(bearing: number, distance: number, range: number) {
   const radius = Math.min(1, Math.max(0, distance) / range);
   return { x: -Math.sin(bearing) * radius, y: -Math.cos(bearing) * radius, pinned: distance > range };
 }
+
+/** Project a world offset onto the same radar circle using the camera rotation for the current draw. */
+export function projectRadarOffset(
+  dx: number,
+  dz: number,
+  cosYaw: number,
+  sinYaw: number,
+  range: number,
+  point: { x: number; y: number; pinned: boolean },
+) {
+  const distance = Math.hypot(dx, dz);
+  const scale = 1 / Math.max(range, distance);
+  point.x = (dx * cosYaw - dz * sinYaw) * scale;
+  point.y = (dx * sinYaw + dz * cosYaw) * scale;
+  point.pinned = distance > range;
+}

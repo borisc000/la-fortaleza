@@ -342,6 +342,7 @@ export function createHordeView(parent: THREE.Group) {
     opacity: 0.55,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const spawnMaterial = new THREE.MeshBasicMaterial({
     color: 0xd3bd83,
@@ -349,6 +350,7 @@ export function createHordeView(parent: THREE.Group) {
     opacity: 0.7,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const sector = new THREE.RingGeometry(0.2, 1.5, 16, 1, Math.PI / 2 - Math.PI / 4, Math.PI / 2);
   sector.rotateX(-Math.PI / 2);

@@ -1,43 +1,70 @@
 import type { Point } from './movement.ts';
 
+type Cell<T> = { x: number; z: number; items: Set<T> };
+
+function compareIds(a: { id: number }, b: { id: number }) {
+  return a.id - b.id;
+}
+
 /** Mutable broad phase; caller still checks exact distances. */
 export class SpatialBuckets<T extends Point & { id: number }> {
-  private cells = new Map<string, Set<T>>();
-  private keys = new Map<number, string>();
-  private size: number;
+  private readonly columns = new Map<number, Map<number, Cell<T>>>();
+  private readonly membership = new Map<number, Cell<T>>();
+  private readonly size: number;
   constructor(size = 2) {
     this.size = size;
   }
-  private key(p: Point) {
-    return `${Math.floor(p.x / this.size)}:${Math.floor(p.z / this.size)}`;
-  }
   rebuild(items: readonly T[]) {
-    this.cells.clear();
-    this.keys.clear();
+    this.columns.clear();
+    this.membership.clear();
     for (const item of items) this.update(item);
   }
   update(item: T) {
-    const key = this.key(item),
-      old = this.keys.get(item.id);
-    if (key === old) return;
-    if (old !== undefined) {
-      const cell = this.cells.get(old)!;
-      cell.delete(item);
-      if (!cell.size) this.cells.delete(old);
+    const x = Math.floor(item.x / this.size);
+    const z = Math.floor(item.z / this.size);
+    let column = this.columns.get(x);
+    let cell = column?.get(z);
+    const previous = this.membership.get(item.id);
+    if (previous && previous === cell) return;
+    if (!column) {
+      column = new Map();
+      this.columns.set(x, column);
     }
-    let cell = this.cells.get(key);
     if (!cell) {
-      cell = new Set();
-      this.cells.set(key, cell);
+      cell = { x, z, items: new Set() };
+      column.set(z, cell);
     }
-    cell.add(item);
-    this.keys.set(item.id, key);
+    if (previous) {
+      previous.items.delete(item);
+      if (!previous.items.size) {
+        const previousColumn = this.columns.get(previous.x)!;
+        previousColumn.delete(previous.z);
+        if (!previousColumn.size) this.columns.delete(previous.x);
+      }
+    }
+    cell.items.add(item);
+    this.membership.set(item.id, cell);
   }
   near(p: Point, radius: number): T[] {
-    const result: T[] = [];
-    for (let x = Math.floor((p.x - radius) / this.size); x <= Math.floor((p.x + radius) / this.size); x++)
-      for (let z = Math.floor((p.z - radius) / this.size); z <= Math.floor((p.z + radius) / this.size); z++)
-        for (const item of this.cells.get(`${x}:${z}`) ?? []) result.push(item);
-    return result.sort((a, b) => a.id - b.id);
+    return this.nearInto(p, radius, []);
+  }
+  /** Replaces the contents of the caller's buffer in the same order as near(). */
+  nearInto(p: Point, radius: number, result: T[]): T[] {
+    let count = 0;
+    const minX = Math.floor((p.x - radius) / this.size);
+    const maxX = Math.floor((p.x + radius) / this.size);
+    const minZ = Math.floor((p.z - radius) / this.size);
+    const maxZ = Math.floor((p.z + radius) / this.size);
+    for (let x = minX; x <= maxX; x++) {
+      const column = this.columns.get(x);
+      if (!column) continue;
+      for (let z = minZ; z <= maxZ; z++) {
+        const cell = column.get(z);
+        if (!cell) continue;
+        for (const item of cell.items) result[count++] = item;
+      }
+    }
+    result.length = count;
+    return count < 2 ? result : result.sort(compareIds);
   }
 }

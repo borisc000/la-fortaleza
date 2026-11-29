@@ -105,11 +105,60 @@ function masteryMotifs(): Record<Element, THREE.BufferGeometry> {
 
 type ElementPresentation = { heading?: number; reducedMotion?: boolean };
 
+/** All enemies share the same three local flame poses for a given combat time. */
+function burningShards() {
+  const source = new THREE.OctahedronGeometry(1);
+  const vertices = source.getAttribute('position');
+  const offsets = Array.from({ length: 3 }, (_, i) => ({
+    x: Math.sin(i * 2.1) * 0.24,
+    z: Math.cos(i * 2.1) * 0.24,
+  }));
+  const geometry = new THREE.BufferGeometry();
+  const positions = new THREE.Float32BufferAttribute(new Float32Array(vertices.count * offsets.length * 3), 3);
+  positions.setUsage(THREE.DynamicDrawUsage);
+  for (const [part, offset] of offsets.entries()) {
+    for (let i = 0; i < vertices.count; i++)
+      positions.setXYZ(
+        part * vertices.count + i,
+        offset.x + vertices.getX(i) * 0.07,
+        0,
+        offset.z + vertices.getZ(i) * 0.07,
+      );
+  }
+  geometry.setAttribute('position', positions);
+  // The span between flame centers is at most 5/6 m. This sphere also encloses each shard.
+  const sphere = new THREE.Sphere(new THREE.Vector3(), 1);
+  geometry.boundingSphere = sphere;
+  let updatedAt = NaN;
+  return {
+    geometry,
+    update(time: number) {
+      if (time === updatedAt) return;
+      updatedAt = time;
+      let center = 0;
+      for (let part = 0; part < offsets.length; part++) {
+        const phase = (time * 1.4 + part / 3) % 1;
+        const height = 0.65 + phase * 1.25;
+        const scale = 0.12 + 0.12 * (1 - phase);
+        center += height;
+        for (let i = 0; i < vertices.count; i++)
+          positions.setY(part * vertices.count + i, height + vertices.getY(i) * scale);
+      }
+      sphere.center.y = center / offsets.length;
+      positions.needsUpdate = true;
+    },
+    dispose() {
+      geometry.dispose();
+      source.dispose();
+    },
+  };
+}
+
 export function createElementView(scene: THREE.Scene) {
   const root = new THREE.Group();
   scene.add(root);
   const ring = new THREE.RingGeometry(0.88, 1, 40),
-    shard = new THREE.OctahedronGeometry(1);
+    shards = burningShards();
   const fire = new THREE.MeshBasicMaterial({
     color: ELEMENTS.fire.color,
     transparent: true,
@@ -122,6 +171,7 @@ export function createElementView(scene: THREE.Scene) {
     opacity: 0.55,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const earth = new THREE.MeshBasicMaterial({
     color: ELEMENTS.earth.color,
@@ -160,7 +210,6 @@ export function createElementView(scene: THREE.Scene) {
     vortex.add(arc);
   }
   const auraMaterial = water.clone();
-  auraMaterial.forceSinglePass = true;
   auraMaterial.opacity = 0.35;
   const aura = new THREE.Mesh(ring, auraMaterial);
   aura.rotation.x = -Math.PI / 2;
@@ -182,7 +231,6 @@ export function createElementView(scene: THREE.Scene) {
   motif.visible = false;
   root.add(motif);
   const secondaryMaterial = auraMaterial.clone();
-  secondaryMaterial.forceSinglePass = true;
   secondaryMaterial.opacity = 0.2;
   const secondaryRing = new THREE.RingGeometry(0.95, 1, 32, 1, Math.PI * 0.15, Math.PI * 1.55);
   const secondaryAura = new THREE.Mesh(secondaryRing, secondaryMaterial);
@@ -217,6 +265,7 @@ export function createElementView(scene: THREE.Scene) {
           ).clone();
           if (event.type === 'ability-pulse') material.color.set('#d8c99b');
           material.side = THREE.DoubleSide;
+          material.forceSinglePass = true;
           const mesh = new THREE.Mesh(
             event.type === 'quake' ? stoneRing : event.type === 'gust' ? windArc : ring,
             material,
@@ -282,11 +331,9 @@ export function createElementView(scene: THREE.Scene) {
           wet.scale.setScalar(0.48);
           wet.position.y = 0.06;
           status.add(wet);
-          for (let i = 0; i < 3; i++) {
-            const flame = new THREE.Mesh(shard, fire);
-            flame.scale.set(0.07, 0.18, 0.07);
-            status.add(flame);
-          }
+          const flames = new THREE.Mesh(shards.geometry, fire);
+          flames.name = 'Fragmentos de combustión';
+          status.add(flames);
           const broken = new THREE.Mesh(stoneRing, earth);
           broken.name = 'Quebranto';
           broken.rotation.x = -Math.PI / 2;
@@ -302,13 +349,9 @@ export function createElementView(scene: THREE.Scene) {
           THREE.MathUtils.lerp(enemy.previous.z, enemy.z, alpha),
         );
         status.children[0].visible = enemy.wetRemaining > 0;
-        status.children.slice(1, 4).forEach((flame, i) => {
-          flame.visible = !!enemy.burn;
-          const phase = (combat.time * 1.4 + i / 3) % 1;
-          flame.position.set(Math.sin(i * 2.1) * 0.24, 0.65 + phase * 1.25, Math.cos(i * 2.1) * 0.24);
-          flame.scale.y = 0.12 + 0.12 * (1 - phase);
-        });
-        status.children[4].visible = (enemy.brokenRemaining ?? 0) > 0;
+        status.children[1].visible = !!enemy.burn;
+        if (enemy.burn) shards.update(combat.time);
+        status.children[2].visible = (enemy.brokenRemaining ?? 0) > 0;
       }
       for (const [id, status] of statuses)
         if (!active.has(id)) {
@@ -351,7 +394,7 @@ export function createElementView(scene: THREE.Scene) {
       this.reset();
       scene.remove(root);
       ring.dispose();
-      shard.dispose();
+      shards.dispose();
       fire.dispose();
       water.dispose();
       auraMaterial.dispose();

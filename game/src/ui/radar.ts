@@ -1,6 +1,6 @@
 import { STONE_HEART_BEACON } from '../content/stone-heart.ts';
 import type { Point } from '../domain/movement.ts';
-import { radarPoint } from '../app/guidance.ts';
+import { projectRadarOffset } from '../app/guidance.ts';
 import type { UiContext } from './context.ts';
 
 const RADAR_RANGE = 32;
@@ -16,9 +16,10 @@ type Shape = 'dot' | 'square' | 'ring' | 'diamond';
 /** Hero-centred radar, camera forward at the top. Reads positions only; nothing here feeds back into the run. */
 export function createRadar(radar: HTMLCanvasElement, ctx: UiContext) {
   const g = radar.getContext('2d');
+  const point = { x: 0, y: 0, pinned: false };
   function draw() {
     if (!g) return;
-    const { body, run } = ctx,
+    const { body, camera, run } = ctx,
       combat = run.combat;
     const size = radar.clientWidth || 150,
       ratio = Math.min(devicePixelRatio, 2),
@@ -34,9 +35,13 @@ export function createRadar(radar: HTMLCanvasElement, ctx: UiContext) {
       g.arc(half, half, reach * ring, 0, Math.PI * 2);
       g.stroke();
     }
+    const cosYaw = Math.cos(camera.yaw),
+      sinYaw = Math.sin(camera.yaw);
     const at = (target: Point) => {
-      const p = radarPoint(ctx.bearingTo(target), Math.hypot(target.x - body.x, target.z - body.z), RADAR_RANGE);
-      return { x: half + p.x * reach, y: half + p.y * reach, pinned: p.pinned };
+      projectRadarOffset(target.x - body.x, target.z - body.z, cosYaw, sinYaw, RADAR_RANGE, point);
+      point.x = half + point.x * reach;
+      point.y = half + point.y * reach;
+      return point;
     };
     const mark = (target: Point, color: string, shape: Shape, r: number, dim = false) => {
       const p = at(target);

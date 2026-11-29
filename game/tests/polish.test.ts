@@ -270,6 +270,30 @@ test('radar keeps bearings, scales by range and pins far targets to the rim', as
   assert.ok(Math.hypot(here.x, here.y) < 1e-9);
 });
 
+test('radar offset projection matches bearings and pinning across camera rotations', async () => {
+  const { projectRadarOffset, radarPoint } = await import('../src/app/guidance.ts');
+  const { angleDelta } = await import('../src/domain/movement.ts');
+  const point = { x: 0, y: 0, pinned: false };
+  const range = 32;
+  const positiveOffsets = [0.125, 7, range - 1e-10, range, range + 1e-10, 93];
+  const offsets = [0, ...positiveOffsets, ...positiveOffsets.map(offset => -offset)];
+
+  for (const yaw of [-17 * Math.PI, -2.4, -Math.PI / 2, 0, 0.81, Math.PI / 2, 19 * Math.PI]) {
+    const cosYaw = Math.cos(yaw),
+      sinYaw = Math.sin(yaw);
+    for (const dx of offsets) {
+      for (const dz of offsets) {
+        const bearing = angleDelta(yaw, Math.atan2(-dx, -dz));
+        const expected = radarPoint(bearing, Math.hypot(dx, dz), range);
+        projectRadarOffset(dx, dz, cosYaw, sinYaw, range, point);
+        assert.ok(Math.abs(point.x - expected.x) < 1e-12);
+        assert.ok(Math.abs(point.y - expected.y) < 1e-12);
+        assert.equal(point.pinned, expected.pinned);
+      }
+    }
+  }
+});
+
 test('damage tally sums dealt damage by source, merges labels and keeps damage taken apart', async () => {
   const { DamageTally } = await import('../src/app/damage-tally.ts');
   const tally = new DamageTally(),

@@ -18,6 +18,9 @@ import { type ArticulatedEnemy, buildEnemyParts, type EnemyPartCache } from './e
 import { createBlightWarning, createGuardWarning, createWardRecipients } from './support-warnings.ts';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const HEALTH_BACK = new THREE.Color(0x1a211c),
+  HEALTH_FILL = new THREE.Color(0x9b6d55),
+  HEALTH_TARGET = new THREE.Color(0xe0c785);
 
 const ENEMY_PALETTES = {
   soldier: { bone: 0xbdb49d, iron: 0x64685d, cloth: 0x666146, dark: 0x383331 },
@@ -111,23 +114,6 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
     slots[slot].add(m);
     return m;
   });
-  const mesh = (
-    parent: THREE.Group,
-    geometry: THREE.BufferGeometry,
-    mat: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-    sx: number,
-    sy: number,
-    sz: number,
-  ) => {
-    const m = new THREE.Mesh(geometry, mat);
-    m.position.set(x, y, z);
-    m.scale.set(sx, sy, sz);
-    parent.add(m);
-    return m;
-  };
   body.scale.setScalar(stats.scale);
   const warningMat = new THREE.MeshBasicMaterial({
     color: 0xc68032,
@@ -135,6 +121,7 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
     opacity: 0.35,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const melee = actionStats(kind);
   const warning = new THREE.Mesh(
@@ -171,6 +158,7 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
     opacity: bossWarning ? 0.92 : 0.65,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   for (const signal of [warning, circle, lane, fan]) signal.renderOrder = 12;
   const spawnRing = new THREE.Mesh(
@@ -180,13 +168,22 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
   spawnRing.rotation.x = -Math.PI / 2;
   spawnRing.position.y = 0.05;
   root.add(spawnRing);
-  const bar = new THREE.Group();
+  // Keep each pair in place in the opaque render order. The fill is drawn after the backdrop.
+  const barMaterial = new THREE.MeshBasicMaterial({ depthTest: false });
+  const bar = new THREE.InstancedMesh(UNIT_BOX, barMaterial, 2);
+  const barFill = new THREE.Matrix4();
   bar.position.y = 2.04 * stats.scale;
+  bar.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  bar.setMatrixAt(0, barFill.makeScale(0.67, 0.065, 0.01));
+  bar.setMatrixAt(1, barFill.makeScale(0.63, 0.035, 0.01).setPosition(0, 0, 0.01));
+  bar.setColorAt(0, HEALTH_BACK);
+  bar.setColorAt(1, HEALTH_FILL);
+  bar.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+  // A full bar bounds every fill width and offset, so the culling sphere can stay fixed.
+  bar.computeBoundingSphere();
   root.add(bar);
-  const backMaterial = new THREE.MeshBasicMaterial({ color: 0x1a211c, depthTest: false });
-  const hpMaterial = new THREE.MeshBasicMaterial({ color: 0xb9a578, depthTest: false });
-  mesh(bar, UNIT_BOX, backMaterial, 0, 0, 0, 0.67, 0.065, 0.01);
-  const hp = mesh(bar, UNIT_BOX, hpMaterial, 0, 0, 0.01, 0.63, 0.035, 0.01);
+  let lastFraction = 1;
+  let lastSelected = false;
   let stride = 0;
   return {
     root,
@@ -309,11 +306,21 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
           kind === 'hunter' ||
           kind === 'elite' ||
           kind === 'boss');
-      bar.quaternion.copy(root.quaternion).invert().multiply(camera.quaternion);
-      const fraction = enemy.hp / enemy.maxHp;
-      hp.scale.x = 0.63 * fraction;
-      hp.position.x = -0.315 * (1 - fraction);
-      hpMaterial.color.set(selected ? 0xe0c785 : 0x9b6d55);
+      if (bar.visible) {
+        bar.quaternion.copy(root.quaternion).invert().multiply(camera.quaternion);
+        const fraction = enemy.hp / enemy.maxHp;
+        if (fraction !== lastFraction) {
+          barFill.makeScale(0.63 * fraction, 0.035, 0.01).setPosition(-0.315 * (1 - fraction), 0, 0.01);
+          bar.setMatrixAt(1, barFill);
+          bar.instanceMatrix.needsUpdate = true;
+          lastFraction = fraction;
+        }
+        if (selected !== lastSelected) {
+          bar.setColorAt(1, selected ? HEALTH_TARGET : HEALTH_FILL);
+          bar.instanceColor!.needsUpdate = true;
+          lastSelected = selected;
+        }
+      }
       glow.transparent = enemy.spawnRemaining > 0;
       glow.opacity = enemy.spawnRemaining > 0 ? 0.3 : 1;
       for (const material of materials) {
@@ -327,7 +334,8 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
     dispose() {
       groundWarning?.dispose();
       guardWarning?.dispose();
-      [...materials, glow, warningMat, spawnMaterial, backMaterial, hpMaterial].forEach(m => m.dispose());
+      bar.dispose();
+      [...materials, glow, warningMat, spawnMaterial, barMaterial].forEach(m => m.dispose());
       [warning, circle, lane, fan, spawnRing].forEach(m => m.geometry.dispose());
     },
   };

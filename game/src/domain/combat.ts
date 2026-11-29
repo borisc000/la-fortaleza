@@ -190,6 +190,7 @@ export class Combat {
   private sequence = 0;
   private pathClock = 0;
   private neighbors = new SpatialBuckets<Enemy>();
+  private readonly nearbyEnemies: Enemy[] = [];
   private wardedEnemies: Enemy[] = [];
   private navigation: Navigation;
   private largeNavigation = new Map<number, Navigation>();
@@ -513,7 +514,7 @@ export class Combat {
       const charging =
         charge && enemy.attack!.age >= charge.windup && enemy.attack!.age < charge.windup + charge.active;
       // Soft separation, never contact damage or a rigid wall of enemies.
-      for (const other of this.neighbors.near(enemy, enemy.radius + 0.65 + 0.18)) {
+      for (const other of this.neighbors.nearInto(enemy, enemy.radius + 0.65 + 0.18, this.nearbyEnemies)) {
         if (other.id === enemy.id || charging) continue;
         const dx = enemy.x - other.x,
           dz = enemy.z - other.z,

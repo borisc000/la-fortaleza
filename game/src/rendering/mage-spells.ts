@@ -29,6 +29,7 @@ export function createMageSpellView(scene: THREE.Scene) {
     transparent: true,
     opacity: 0.6,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     depthWrite: false,
   });
   const markers = Array.from({ length: 2 }, (_, i) => {
