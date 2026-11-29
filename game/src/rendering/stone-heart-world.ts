@@ -304,6 +304,7 @@ export function createStoneHeartWorld(assets: Assets, definition: ClassDefinitio
   let lastPresentationTime = 0;
   return {
     scene,
+    sun,
     movementSolids,
     get obstacles() {
       return open ? obstacles : closedObstacles;

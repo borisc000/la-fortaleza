@@ -40,6 +40,9 @@ ${shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <em
   const inverseParent = new THREE.Matrix4();
   let count = 0;
   return {
+    setCastShadow(enabled: boolean) {
+      for (const mesh of meshes) mesh.castShadow = enabled && mesh.receiveShadow;
+    },
     reset() {
       count = 0;
       for (const mesh of meshes) {

@@ -91,7 +91,6 @@ async function boot() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = settings.quality === 'high';
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const start = performance.now();
   disposeScene = () => renderer.dispose();
@@ -139,6 +138,7 @@ async function boot() {
     assets,
     definition,
   );
+  let highShadowMapSize = world.sun.shadow.mapSize.x;
   element('class-name').textContent = definition.name;
   element('passive-name').textContent = definition.passive.name;
   element('skill-name').textContent = definition.skill.name;
@@ -175,9 +175,32 @@ async function boot() {
     saturatedFrames = 0;
   const loadSeconds = (performance.now() - start) / 1000;
   camera.setDistance(settings.distance);
-  renderer.shadowMap.enabled = settings.quality === 'high';
+  let nextShadowFrame = 0;
+  function applyQuality() {
+    const { quality } = settings;
+    const shadows = quality !== 'low';
+    renderer.shadowMap.enabled = shadows;
+    renderer.shadowMap.type = quality === 'medium' ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+    world.sun.castShadow = shadows;
+    world.sun.shadow.autoUpdate = quality !== 'medium';
+    world.sun.shadow.needsUpdate = shadows;
+    nextShadowFrame = frame;
+    if (shadows) {
+      const shadow = world.sun.shadow;
+      const size = quality === 'medium' ? Math.min(1024, highShadowMapSize) : highShadowMapSize;
+      if (shadow.mapSize.x !== size) {
+        shadow.mapSize.set(size, size);
+        shadow.map?.dispose();
+        shadow.map = null;
+        shadow.needsUpdate = true;
+      }
+    }
+    views.combat.setMinorEnemyShadows(quality !== 'medium');
+  }
+
+  applyQuality();
   settingsHooks.qualityChanged = () => {
-    renderer.shadowMap.enabled = settings.quality === 'high';
+    applyQuality();
     resize();
   };
   settingsHooks.distanceChanged = distance => {
@@ -398,6 +421,10 @@ async function boot() {
     world.hero.fade(THREE.MathUtils.clamp((camera.distance - 0.6) / 0.85, 0.08, 1));
     if ('setMission' in world) world.update(time, camera.camera, combat.enemies);
     else world.update(time, run.phase === 'arrival' && run.bossEntry === 'gate');
+    if (settings.quality === 'medium' && (frame >= nextShadowFrame || dt === 0)) {
+      world.sun.shadow.needsUpdate = true;
+      nextShadowFrame = frame + 3;
+    }
     renderer.render(world.scene, camera.camera);
     frame++;
     if (hud.due(dt)) {
@@ -661,10 +688,13 @@ async function boot() {
       world.dispose();
       world = nextWorld;
       views = nextViews;
+      highShadowMapSize = world.sun.shadow.mapSize.x;
       selectedExpedition = expedition;
+      applyQuality();
     } else if (classId !== selectedClass) {
       world.replaceHero(nextDefinition);
       views.replaceCombat(nextDefinition);
+      applyQuality();
     }
     selectedElement = affinity;
     if (selectedClass !== classId) {

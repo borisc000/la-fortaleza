@@ -64,6 +64,10 @@ function hostileLaneGeometry(charge: boolean) {
   return new THREE.ShapeGeometry(shapes);
 }
 
+function isMajorEnemy(kind: EnemyKind) {
+  return kind === 'boss' || kind === 'elite' || kind === 'hunter';
+}
+
 /** Reuse the merged geometry within a fight. Each actor owns its hit and spawn materials. */
 function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, exteriorWarningLanes = false) {
   const stats = ENEMIES[kind];
@@ -190,6 +194,10 @@ function skeleton(cache: EnemyPartCache, kind: Exclude<EnemyKind, 'thrall'>, ext
     body,
     bodyParts,
     emissionMaterial: bone,
+    setMinorEnemyShadows(enabled: boolean) {
+      if (isMajorEnemy(kind)) return;
+      for (const part of bodyParts) part.castShadow = enabled && part.receiveShadow;
+    },
     update(
       enemy: Enemy,
       dt: number,
@@ -371,6 +379,7 @@ export function createCombatView(
   const partCache: EnemyPartCache = new Map();
   const bodyBatches = new Map<Enemy['kind'], ReturnType<typeof createEnemyBodyBatch>>();
   const enemies = new Map<number, ReturnType<typeof skeleton>>();
+  let minorEnemyShadows = true;
   const flashes = new Map<number, number>();
   const numbers: Array<{ sprite: THREE.Sprite; age: number; size: number; drift: number }> = [];
   const numberMaps = new Map<string, THREE.CanvasTexture>();
@@ -466,6 +475,12 @@ export function createCombatView(
     numbers.length = 0;
   }
   return {
+    setMinorEnemyShadows(enabled: boolean) {
+      if (minorEnemyShadows === enabled) return;
+      minorEnemyShadows = enabled;
+      for (const view of enemies.values()) view.setMinorEnemyShadows(enabled);
+      for (const batch of bodyBatches.values()) batch.setCastShadow(enabled);
+    },
     events(events: CombatEvent[], time: number) {
       for (const event of events) {
         guardImpact.event(event, time);
@@ -529,6 +544,7 @@ export function createCombatView(
         let view = enemies.get(enemy.id);
         if (!view) {
           view = skeleton(partCache, enemy.kind, exteriorWarningLanes);
+          if (!minorEnemyShadows) view.setMinorEnemyShadows(false);
           enemies.set(enemy.id, view);
           root.add(view.root);
         }
@@ -548,7 +564,7 @@ export function createCombatView(
           settled,
         );
         // The major enemies and translucent arrivals retain their individual render ordering.
-        if (exteriorWarningLanes && enemy.kind !== 'boss' && enemy.kind !== 'elite' && enemy.kind !== 'hunter') {
+        if (exteriorWarningLanes && !isMajorEnemy(enemy.kind)) {
           let instanced = false;
           if (view.root.visible && enemy.spawnRemaining <= 0) {
             let batch = bodyBatches.get(enemy.kind);

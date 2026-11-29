@@ -277,7 +277,13 @@
         <div class="preferences">
           <fieldset>
             <legend>Imagen e interfaz</legend>
-            <label class="select-field">Calidad gráfica <select id="quality"><option value="high">Alta</option><option value="low">Ligera</option></select></label>
+            <label class="select-field">Calidad gráfica
+              <select id="quality">
+                <option value="high">Alta</option>
+                <option value="medium">Equilibrada</option>
+                <option value="low">Ligera</option>
+              </select>
+            </label>
             <label class="range-field"><span>Tamaño del HUD <output id="ui-scale-value" for="ui-scale">100 %</output></span><input id="ui-scale" type="range" min="85" max="125" step="5" value="100" /></label>
             <div>
               <label class="toggle-field"><input id="reduce-effects" type="checkbox" /> Reducir destellos y movimiento</label>

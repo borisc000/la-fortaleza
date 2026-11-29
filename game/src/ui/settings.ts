@@ -4,7 +4,7 @@ import { element } from './dom.ts';
 
 const STORAGE_KEY = 'fortaleza-view-settings';
 const DEFAULTS = {
-  quality: 'high' as 'high' | 'low',
+  quality: 'high' as 'high' | 'medium' | 'low',
   distance: Number(CAMERA.distance),
   sensitivity: 0.003,
   invert: false,
@@ -20,6 +20,10 @@ type SettingsHooks = {
   distanceChanged(distance: number): void;
 };
 
+function readQuality(value: unknown): ViewSettings['quality'] {
+  return value === 'medium' || value === 'low' ? value : DEFAULTS.quality;
+}
+
 function readSettings(): ViewSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<ViewSettings> | null;
@@ -27,7 +31,7 @@ function readSettings(): ViewSettings {
     const value = (candidate: number | undefined, fallback: number, min: number, max: number) =>
       typeof candidate === 'number' && Number.isFinite(candidate) ? Math.min(max, Math.max(min, candidate)) : fallback;
     return {
-      quality: saved.quality === 'low' ? 'low' : 'high',
+      quality: readQuality(saved.quality),
       distance: value(saved.distance, DEFAULTS.distance, CAMERA.minDistance, CAMERA.maxDistance),
       sensitivity: value(saved.sensitivity, DEFAULTS.sensitivity, 0.001, 0.006),
       uiScale: value(saved.uiScale, DEFAULTS.uiScale, 85, 125),
@@ -96,7 +100,7 @@ export function bindSettings(sound: GameAudio, signal: AbortSignal, hooks: Setti
     if (previousDistance !== settings.distance) hooks.distanceChanged(settings.distance);
   }
 
-  quality.addEventListener('change', () => update({ quality: quality.value === 'low' ? 'low' : 'high' }), { signal });
+  quality.addEventListener('change', () => update({ quality: readQuality(quality.value) }), { signal });
   for (const [id, key] of sliders) {
     const control = element<HTMLInputElement>(id);
     control.addEventListener('input', () => update({ [key]: control.valueAsNumber }), { signal });
