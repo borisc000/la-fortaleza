@@ -3000,6 +3000,28 @@ progress {
     font-size: 18px;
   }
 }
+@media (max-width: 780px) and (max-height: 560px) and (orientation: landscape) {
+  .top-stack {
+    width: calc(100% - 2 * var(--side) - 20px);
+  }
+  #announce[data-tone="mastery"] {
+    top: max(38%, 140px);
+    width: min(350px, calc(100% - 2 * var(--side)));
+  }
+  #announce[data-tone="mastery"] h2 {
+    font-size: 18px;
+    letter-spacing: 0.12em;
+  }
+  #announce[data-tone="mastery"] h2::after {
+    width: 65%;
+    margin: 8px auto 6px;
+  }
+  #announce[data-tone="mastery"] p {
+    font-size: 12px;
+    line-height: 1.35;
+    letter-spacing: 0.03em;
+  }
+}
 #app[data-effects="reduced"] *,
 #app[data-effects="reduced"] *::before,
 #app[data-effects="reduced"] *::after {
