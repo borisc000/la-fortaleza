@@ -15,6 +15,7 @@ export type TrialConfig = {
   mutation: 0 | 1;
   finisher: 0 | 1;
   element: Element;
+  affinity?: 'rank-1' | 'rank-3' | 'mastery';
 };
 export const TRIAL_DURATION = 12;
 export const TRIAL_STEP = 1 / 60;
@@ -56,10 +57,12 @@ export function trialBuild(config: TrialConfig) {
 /** Isolated combat fixture. It never touches a Run, saved progression or the campaign. */
 export function createAbilityTrial(config: TrialConfig) {
   const build = trialBuild(config),
-    classId: PlayableClass = build.definition.classId;
+    classId: PlayableClass = build.definition.classId,
+    runtime = classRuntime(classId);
+  if (!runtime.definition.affinities[config.element]) throw Error('Afinidad no disponible para esta clase');
   const kit = classId === 'warrior' ? new WarriorArsenal(bounds) : new RangedArsenal(classId, bounds);
   kit.abilities = build.abilities;
-  const combat = new Combat(bounds, [], [], false, { ...classRuntime(classId), createKit: () => kit });
+  const combat = new Combat(bounds, [], [], false, { ...runtime, createKit: () => kit });
   const hero = { x: 0, z: 0, yaw: 0 };
   const crossing = config.abilityId === 'archer:stakes' && config.testStakeCrossing;
   // Close targets expose melee/orbits; the row and flank expose penetration and ricochets.
@@ -78,7 +81,8 @@ export function createAbilityTrial(config: TrialConfig) {
   }
   if (config.abilityId === 'warrior:retaliation' && config.testGuardHits) combat.enemies[0].stationary = false;
   if (crossing) combat.enemies[3].stationary = false;
-  combat.loadout = { element: config.element, rank: 1, mastery: false };
+  const mastery = config.affinity === 'mastery';
+  combat.loadout = { element: config.element, rank: mastery || config.affinity === 'rank-3' ? 3 : 1, mastery };
   const basicEnabled =
     build.definition.kind === 'basic' ||
     ['mage:mirror', 'archer:hunting-beacon', 'warrior:war-banner'].includes(config.abilityId);

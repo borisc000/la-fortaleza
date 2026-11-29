@@ -508,7 +508,7 @@
   right: 8px;
 }
 
-#campaign :is(.class-card, .element-chip, .back-link, .menu-link, .campaign-brand):focus-visible {
+#campaign :is(.class-card, .element-chip, .back-link, .menu-link, .campaign-brand, .mastery-practice):focus-visible {
   box-shadow: inset 0 0 0 2px var(--brass-light);
 }
 
@@ -609,6 +609,19 @@
 
 #mastery-preview-detail {
   margin-top: 2px;
+}
+.mastery-practice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-inline: 10px;
+  color: var(--brass-light);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
+.mastery-practice:hover {
+  color: var(--paper);
 }
 
 .element-chips {
@@ -1448,7 +1461,7 @@
 }
 
 @media (pointer: coarse) {
-  #app #campaign :is(.campaign-brand, .menu-link, .back-link, .campaign-cta, .element-chip),
+  #app #campaign :is(.campaign-brand, .menu-link, .back-link, .campaign-cta, .element-chip, .mastery-practice),
   #app :is(#pause, .veil button, .interface-dialog button, .preferences select),
   .preferences :is(.toggle-field, input[type="range"]),
   #app :is(.veil, .interface-dialog) summary {

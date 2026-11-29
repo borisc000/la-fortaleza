@@ -4,7 +4,10 @@ import { CAMERA } from './content/config.ts';
 import { catalog } from './model-catalog.ts';
 import type { ModelView, CatalogItem } from './model-catalog.ts';
 import { FRAME_STEP, type AnimationMode } from './model-animation.ts';
-import { ABILITY_CATALOG } from './content/ability-schema.ts';
+import { ABILITY_CATALOG, type PlayableClass } from './content/ability-schema.ts';
+import { classAffinity } from './content/class-definition.ts';
+import { classDefinition } from './content/classes.ts';
+import { ELEMENTS, isElement } from './content/elements.ts';
 import { abilityData } from './content/ranged-abilities.ts';
 import { trialBuild, type TrialConfig } from './domain/ability-lab.ts';
 import { createAbilityLab } from './rendering/ability-lab.ts';
@@ -221,10 +224,22 @@ function trialConfig(): TrialConfig {
     mutation: Number(el<HTMLSelectElement>('trial-mutation').value) as 0 | 1,
     finisher: Number(el<HTMLSelectElement>('trial-finisher').value) as 0 | 1,
     element: el<HTMLSelectElement>('trial-element').value as TrialConfig['element'],
+    affinity: el<HTMLSelectElement>('trial-affinity').value as TrialConfig['affinity'],
   };
 }
 function trialChoices() {
-  const abilities = ABILITY_CATALOG.filter(a => a.classId === el<HTMLSelectElement>('trial-class').value);
+  const classId = el<HTMLSelectElement>('trial-class').value as PlayableClass,
+    definition = classDefinition(classId),
+    elements = el<HTMLSelectElement>('trial-element'),
+    previousElement = elements.value;
+  elements.replaceChildren(
+    ...Object.keys(ELEMENTS)
+      .filter(isElement)
+      .filter(element => !!definition.affinities[element])
+      .map(element => new Option(ELEMENTS[element].name, element)),
+  );
+  if (isElement(previousElement) && definition.affinities[previousElement]) elements.value = previousElement;
+  const abilities = ABILITY_CATALOG.filter(a => a.classId === classId);
   el('trial-ability').replaceChildren(
     ...abilities.map(a => new Option(a.name + (a.kind === 'basic' ? ' · básico' : ''), a.id)),
   );
@@ -244,7 +259,13 @@ function trialVariants() {
 function runTrial() {
   const config = trialConfig(),
     build = trialBuild(config),
-    data = abilityData(config.abilityId);
+    data = abilityData(config.abilityId),
+    definition = classDefinition(build.definition.classId),
+    affinity = classAffinity(definition, config.element);
+  el('trial-mastery-note').textContent =
+    config.affinity === 'mastery'
+      ? `${affinity.mastery} · ${affinity.masteryDescription}`
+      : 'Compara Afinidad III con Afinidad III + maestría para ver su efecto.';
   el<HTMLSelectElement>('trial-mutation').disabled = config.level < 5;
   el<HTMLSelectElement>('trial-finisher').disabled = config.level < 10;
   el('trial-mutation-note').textContent =
@@ -292,6 +313,7 @@ el('trial-ability').onchange = () => {
 for (const id of [
   'trial-level',
   'trial-element',
+  'trial-affinity',
   'trial-focus',
   'trial-mutation',
   'trial-finisher',
@@ -420,8 +442,16 @@ window.addEventListener(
 );
 if (location.hash.startsWith('#trial-')) {
   const id = location.hash.slice(7);
-  if (['warrior', 'mage', 'archer'].includes(id)) el<HTMLSelectElement>('trial-class').value = id;
+  const classes = el<HTMLSelectElement>('trial-class');
+  const validClass = Array.from(classes.options).some(option => option.value === id);
+  if (validClass) classes.value = id;
   trialChoices();
+  const affinity = new URLSearchParams(location.search).get('afinidad'),
+    elements = el<HTMLSelectElement>('trial-element');
+  if (validClass && affinity && Array.from(elements.options).some(option => option.value === affinity)) {
+    elements.value = affinity;
+    el<HTMLSelectElement>('trial-affinity').value = 'mastery';
+  }
   el<HTMLSelectElement>('lab-mode').value = 'abilities';
   el('lab-mode').dispatchEvent(new Event('change'));
 } else void select(catalog.find(c => c.id === location.hash.slice(1)) ?? catalog[0]);

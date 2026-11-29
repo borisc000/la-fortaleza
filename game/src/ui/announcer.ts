@@ -1,4 +1,6 @@
 import { PORTADOR_TACTIC } from '../content/campaign.ts';
+import { classAffinity } from '../content/class-definition.ts';
+import type { Element } from '../content/elements.ts';
 import { BOSS_FURY, ENEMIES } from '../content/enemies.ts';
 import { STONE_HEART_CAPTAIN } from '../content/stone-heart.ts';
 import type { UiContext } from './context.ts';
@@ -6,6 +8,7 @@ import { element } from './dom.ts';
 
 const fresh = () => ({
   started: false,
+  mastery: false,
   phase: 'waves',
   interior: 'entry',
   eliteWarning: false,
@@ -19,9 +22,10 @@ const fresh = () => ({
 export function createAnnouncer(ctx: UiContext) {
   let announced = fresh();
 
-  function announce(title: string, detail: string, tone = '') {
+  function announce(title: string, detail: string, tone = '', affinity?: Element) {
     const box = element('announce');
     box.dataset.tone = tone;
+    box.dataset.element = affinity ?? '';
     element('announce-title').textContent = title;
     element('announce-detail').textContent = detail;
     for (const running of box.getAnimations()) running.cancel();
@@ -34,12 +38,11 @@ export function createAnnouncer(ctx: UiContext) {
             { opacity: 1, transform: 'translate(-50%, 0) scale(1)', offset: 0.84 },
             { opacity: 0, transform: 'translate(-50%, -8px) scale(1)' },
           ],
-      { duration: 3400, easing: 'ease-out' },
+      { duration: affinity ? 5000 : 3400, easing: 'ease-out' },
     );
   }
 
-  /** Announces each transition once per expedition. */
-  function check() {
+  function checkEncounter() {
     const run = ctx.run;
     if (!announced.started) {
       announced.started = true;
@@ -128,6 +131,17 @@ export function createAnnouncer(ctx: UiContext) {
         'danger',
       );
     }
+  }
+
+  /** Announces each transition once per expedition. */
+  function check() {
+    checkEncounter();
+    const { progression, definition } = ctx.run;
+    if (announced.mastery || !progression.mastery || !progression.element || element('announce').getAnimations().length)
+      return;
+    const affinity = classAffinity(definition, progression.element);
+    announced.mastery = true;
+    announce(affinity.mastery, affinity.masteryDescription, 'mastery', progression.element);
   }
 
   return {

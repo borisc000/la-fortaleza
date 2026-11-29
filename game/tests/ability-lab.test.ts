@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ABILITY_CATALOG } from '../src/content/ability-schema.ts';
+import { ABILITY_CATALOG, STARTING_CLASSES } from '../src/content/ability-schema.ts';
+import { classDefinition } from '../src/content/classes.ts';
+import { ELEMENTS, isElement } from '../src/content/elements.ts';
 import { createAbilityTrial, trialBuild, type TrialConfig } from '../src/domain/ability-lab.ts';
 
 const config = (abilityId: string): TrialConfig => ({
@@ -9,7 +11,7 @@ const config = (abilityId: string): TrialConfig => ({
   focus: 'expansion',
   mutation: 0,
   finisher: 0,
-  element: 'fire',
+  element: abilityId.startsWith('priest:') ? 'water' : 'fire',
 });
 
 test('trial progression uses legal branch budgets and unlocks variants only at 5 and 10', () => {
@@ -37,7 +39,13 @@ for (const ability of ABILITY_CATALOG)
       [10, 0, 'water'],
       [10, 1, 'air'],
     ] as const) {
-      const trial = createAbilityTrial({ ...config(ability.id), level, mutation: path, finisher: path, element });
+      const trial = createAbilityTrial({
+        ...config(ability.id),
+        level,
+        mutation: path,
+        finisher: path,
+        element: ability.classId === 'priest' && element !== 'water' ? 'earth' : element,
+      });
       let activated = false;
       for (let i = 0; i < 390; i++) {
         trial.step();
@@ -53,6 +61,39 @@ for (const ability of ABILITY_CATALOG)
       trial.kit.cancel();
     }
   });
+
+test('the Atelier compares every mastery with its rank III ability under the same conditions', () => {
+  const legacy = createAbilityTrial(config('warrior:whirlwind'));
+  assert.deepEqual(legacy.combat.loadout, { element: 'fire', rank: 1, mastery: false });
+  assert.throws(
+    () => createAbilityTrial({ ...config('priest:cataclysm'), element: 'air', affinity: 'mastery' }),
+    /Afinidad no disponible/,
+  );
+  const measure = (trial: ReturnType<typeof createAbilityTrial>) => {
+    let radius = 0;
+    for (let i = 0; i < 360; i++) {
+      trial.step();
+      radius = Math.max(radius, trial.kit.state.area?.radius ?? 0);
+    }
+    return { radius, damage: trial.damage };
+  };
+  for (const id of [...STARTING_CLASSES, 'priest'] as const) {
+    const definition = classDefinition(id);
+    for (const element of Object.keys(ELEMENTS).filter(isElement)) {
+      if (!definition.affinities[element]) continue;
+      const options = { ...config(`${id}:${definition.skill.id}`), element };
+      const base = createAbilityTrial({ ...options, affinity: 'rank-3' });
+      const awakened = createAbilityTrial({ ...options, affinity: 'mastery' });
+      assert.deepEqual(base.combat.loadout, { element, rank: 3, mastery: false });
+      assert.deepEqual(awakened.combat.loadout, { element, rank: 3, mastery: true });
+      assert.deepEqual(base.build, awakened.build);
+      assert.deepEqual(base.combat.enemies, awakened.combat.enemies);
+      const before = measure(base);
+      const after = measure(awakened);
+      assert.ok(after.radius > before.radius || after.damage > before.damage, definition.affinities[element].mastery);
+    }
+  }
+});
 
 test('restarting a trial recreates the same hits and positions, with no state leaking to another trial', () => {
   for (const id of ['warrior:war-chain', 'mage:guardian-orbs', 'archer:ricochet']) {

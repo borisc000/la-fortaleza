@@ -50,11 +50,21 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
       icon = document.createElement('i'),
       name = document.createElement('strong'),
       level = document.createElement('em'),
-      status = document.createElement('span');
+      feedback = document.createElement('div'),
+      status = document.createElement('span'),
+      mastery = document.createElement('i');
     item.className = 'ability-slot empty';
     icon.className = 'slot-icon';
-    item.append(icon, name, level, status);
-    return { item, icon, name, level, status, peak: 0, id: '' };
+    feedback.className = 'slot-feedback';
+    mastery.className = 'slot-mastery';
+    mastery.hidden = true;
+    mastery.title = 'Potenciada por la maestría';
+    mastery.setAttribute('role', 'img');
+    mastery.setAttribute('aria-label', mastery.title);
+    mastery.append(createIcon(iconPath('mastery')!));
+    feedback.append(mastery, status);
+    item.append(icon, name, level, feedback);
+    return { item, icon, name, level, status, mastery, peak: 0, id: '' };
   });
   element('ability-bar').replaceChildren(...abilitySlots.map(slot => slot.item));
 
@@ -123,15 +133,21 @@ export function createHud(ctx: UiContext, cue: (name: 'select') => void) {
   }
 
   function updateAbilityBar() {
-    const progress = ctx.run.progression,
-      kit = ctx.run.combat.heroKit;
+    const { progression: progress, combat, definition } = ctx.run,
+      kit = combat.heroKit;
     const bar = element('ability-bar');
     bar.hidden = !progress.development;
     if (!progress.development || !(kit instanceof WarriorArsenal || kit instanceof RangedArsenal)) return;
     const slots = progress.development.book.snapshot.filter(s => !BASIC_ABILITIES.includes(s.id));
+    const signature = `${definition.id}:${definition.skill.id}`;
     // Slots persist between refreshes so cooldown fills and highlights can animate.
     abilitySlots.forEach((slot, i) => {
       const s = slots[i];
+      const affinity = progress.mastery && s?.id === signature ? (progress.element ?? '') : '';
+      if (slot.item.dataset.element !== affinity) {
+        slot.item.dataset.element = affinity;
+        slot.mastery.hidden = !affinity;
+      }
       slot.item.classList.toggle('empty', !s);
       if (!s) {
         slot.name.textContent = 'Espacio libre';

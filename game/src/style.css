@@ -2448,6 +2448,19 @@ progress {
   padding-top: 0;
   font-weight: 600;
 }
+.slot-feedback {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.slot-mastery {
+  color: var(--affinity);
+  line-height: 0;
+}
+.slot-mastery .icon {
+  width: 12px;
+  height: 12px;
+}
 .ability-slot.ready::after {
   background: var(--steel-bright);
 }
@@ -2617,6 +2630,9 @@ progress {
 }
 #announce p {
   letter-spacing: 0.1em;
+}
+#announce[data-tone="mastery"] h2 {
+  color: var(--affinity);
 }
 #announce[data-tone="danger"] h2 {
   color: #ffb8a0;
@@ -2969,6 +2985,9 @@ progress {
   }
   #encounter-clock {
     font-size: 26px;
+  }
+  #announce[data-tone="mastery"] {
+    top: max(33%, 112px);
   }
   #announce h2 {
     font-size: 22px;

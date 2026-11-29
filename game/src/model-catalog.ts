@@ -114,6 +114,18 @@ export const catalog: CatalogItem[] = [
       },
     })),
   ),
+  {
+    id: 'priest',
+    name: 'Sacerdote',
+    category: 'Personajes',
+    source: 'rendering/mage.ts',
+    note: 'Túnica votiva y báculo. Prueba la Liturgia de Agua o Tierra en Habilidades completas.',
+    create: async () => {
+      await loadMageAsset();
+      const definition = classDefinition('priest');
+      return characterPreview(createHeroView(definition), definition);
+    },
+  },
   ...(['warrior', 'mage', 'archer'] as const).map((id, index) => ({
     id: id + '-approved',
     name: ['Guerrero', 'Mago', 'Arquero'][index] + ' · Aprobado 07 nov',

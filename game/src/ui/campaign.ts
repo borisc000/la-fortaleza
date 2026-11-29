@@ -123,6 +123,8 @@ export function bindCampaign(
     element('mastery-preview').dataset.element = previewElement;
     element('mastery-preview-name').textContent = mastery.mastery;
     element('mastery-preview-detail').textContent = mastery.masteryDescription;
+    element<HTMLAnchorElement>('practice-mastery').href =
+      `${import.meta.env.BASE_URL}model-lab.html?afinidad=${previewElement}#trial-${classId}`;
     element('deploy-summary').textContent =
       `${definition.name} · ${startsWithAffinity ? `${ELEMENTS[affinity].name} I` : 'Afinidad por elegir'}`;
     for (const card of classCards) card.setAttribute('aria-pressed', String(card.dataset.class === classId));
